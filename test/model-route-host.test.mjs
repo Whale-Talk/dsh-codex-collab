@@ -197,6 +197,53 @@ test('A 反例回归：登记 sessionX 的 task 被 sessionY claim → 拒绝绑
   uninstall()
 })
 
+test('B/D 反例回归：worker 首请求按 childId + **expectedOwner 官方 rootOf 归属** 绑定（0.2.2-rc.5）', async () => {
+  const ctx = fakeCtx()
+  const audit = []
+  const liveAgents = new Map()
+  const roots = new Map()
+  // 0.2.2-rc.5：AgentRegistry.isOwnedBy 已移除，改由 subagents.rootOf(agent) 解析树根（普通存活 Agent 返回自身）。
+  const registry = { get: (id) => liveAgents.get(id) }
+  const subagents = {
+    rootOf: (child) => {
+      const rootId = roots.get(child.id)
+      if (rootId === undefined) throw Object.assign(new Error('not a managed child'), { code: 'UNAUTHORIZED' })
+      const root = liveAgents.get(rootId)
+      if (root === undefined) throw Object.assign(new Error('root not live'), { code: 'UNAUTHORIZED' })
+      return root
+    },
+  }
+  const agentFor = (id, rootId) => { const a = { id, session: { id: 'sess-' + id } }; liveAgents.set(id, a); roots.set(id, rootId); return a }
+  agentFor('parent-A', null)
+  agentFor('parent-B', null)
+  const routing = createModelRouting({ ctx, llm: fakeLlm(), audit: (r) => audit.push(r), agents: () => registry, subagents: () => subagents })
+  const uninstall = routing.install()
+
+  // ① rootOf 指向另一个 root → 不得接管
+  await routing.planRoute({ taskId: 'rc5-wrong-owner', policy: { mode: 'auto' }, kind: 'worker', originThreadId: 'o', childId: 'rc5-child-wrong', expectedOwner: 'parent-A' })
+  const wrong = agentFor('rc5-child-wrong', 'parent-B')
+  routing.onClaimed({ agent: wrong, turn: 1, message: { source: { kind: 'user' } } })
+  const untouched = await routing.onRequest({ agent: wrong, turn: 1, step: 1 }, async () => ({ provider: 'backup-offline', model: 'backup' }))
+  assert.equal(untouched.provider, 'backup-offline', 'rootOf 不是 expectedOwner 时必须 fail-closed')
+  assert.equal(audit.some((e) => e.kind === 'unbound' && e.reason === 'worker-owner-mismatch'), true)
+
+  // ② rootOf 抛 UNAUTHORIZED（非托管实例）→ 不得接管
+  await routing.planRoute({ taskId: 'rc5-unmanaged', policy: { mode: 'auto' }, kind: 'worker', originThreadId: 'o', childId: 'rc5-child-unmanaged', expectedOwner: 'parent-A' })
+  const unmanaged = agentFor('rc5-child-unmanaged', undefined)
+  routing.onClaimed({ agent: unmanaged, turn: 1, message: { source: { kind: 'user' } } })
+  const untouched2 = await routing.onRequest({ agent: unmanaged, turn: 1, step: 1 }, async () => ({ provider: 'backup-offline', model: 'backup' }))
+  assert.equal(untouched2.provider, 'backup-offline', 'rootOf 拒绝时绝不能放行')
+
+  // ③ rootOf === expectedOwner → 绑定成功
+  await routing.planRoute({ taskId: 'rc5-worker', policy: { mode: 'auto' }, kind: 'worker', originThreadId: 'o', childId: 'rc5-child-ok', expectedOwner: 'parent-A' })
+  const ok = agentFor('rc5-child-ok', 'parent-A')
+  routing.onClaimed({ agent: ok, turn: 1, message: { source: { kind: 'user' } } })
+  const bound = await routing.onRequest({ agent: ok, turn: 1, step: 1 }, async () => ({ provider: 'backup-offline', model: 'backup' }))
+  assert.equal(bound.provider, 'deepseek-offline', 'rootOf 归属正确时 worker 首请求必须真正用所选 pair')
+  assert.equal(audit.some((e) => e.kind === 'first-request-bound' && e.via === 'worker-childId+owner'), true)
+  uninstall()
+})
+
 test('B/D 反例回归：worker 首请求按 childId + **expectedOwner 官方 isOwnedBy** 绑定（无 owner/错 owner → 不接管）', async () => {
   const ctx = fakeCtx()
   const audit = []

@@ -107,6 +107,7 @@ const makeHarness = async (options = {}) => {
   const prompts = []
   const followups = []
   const tools = []
+  const toolOptions = []
   const ctxHandlers = new Map()
   const agentHandlers = new Map()
   const assocRoot = options.assocRoot === undefined ? await mkdtemp(path.join(tmpParent, 'dsh-assoc-')) : options.assocRoot
@@ -164,11 +165,16 @@ const makeHarness = async (options = {}) => {
       },
     },
     subagents: {
-      list() {
-        return Object.keys(providerSpec)
-      },
       getProvider(name) {
         return providerSpec[name]
+      },
+      // DSH 0.2.2-rc.5：SubagentActivationSpec 顶层字段（prompt/parent/agentOptions/childId），
+      // 不再有嵌套 `request` 与 `toolFilter`；`list()` 已被服务移除。
+      async startActivation(args) {
+        starts.push(args)
+        // 测试桩固定返回 child-1：R1 用例用 `emitAgentEnd({ id: 'child-1' })` 驱动完成路径。
+        // 真实宿主会返回服务侧权威 childId（预分配时等于 spec.childId）。
+        return { childId: 'child-1', dispose() {} }
       },
       async startContinuable(args) {
         starts.push(args)
@@ -187,8 +193,9 @@ const makeHarness = async (options = {}) => {
       interrupt() {},
     },
     tools: {
-      register(tool) {
+      register(tool, toolOptionsArg) {
         tools.push(tool)
+        toolOptions.push(toolOptionsArg)
         return () => {}
       },
     },
@@ -204,6 +211,7 @@ const makeHarness = async (options = {}) => {
     },
   }
   const previousAssocDir = process.env.DSH_BRIDGE_ASSOC_DIR
+  if (options.legacyActivation === true) delete ctx.subagents.startActivation
   process.env.DSH_BRIDGE_ASSOC_DIR = assocRoot
   try {
     await apply(ctx)
@@ -218,6 +226,7 @@ const makeHarness = async (options = {}) => {
     prompts,
     followups,
     tools,
+    toolOptions,
     cleanups,
     assocRoot,
     /** 触发 ctx 事件（如 api-session/status）。 */
@@ -250,7 +259,31 @@ test('POST /task: default worker dispatch starts a continuable subagent', async 
   assert.equal(harness.starts.length, 1)
   assert.equal(harness.starts[0].provider, 'subagent')
   assert.equal(harness.starts[0].label, 'codex-collab-worker-main')
-  assert.match(harness.starts[0].request.prompt[0].text, /跑一个 worker 回归测试/)
+  // DSH 0.2.2-rc.5：activation spec 是顶层字段（prompt/parent），不再有 request/toolFilter。
+  assert.match(harness.starts[0].prompt[0].text, /跑一个 worker 回归测试/)
+  assert.equal(harness.starts[0].request, undefined, 'activation spec 不得再携带嵌套 request')
+  assert.equal(harness.starts[0].toolFilter, undefined, 'activation spec 不得再携带 toolFilter')
+})
+
+test('activation spec：0.2.0 旧宿主回退 startContinuable 时仍用嵌套 request（含 toolFilter）', async () => {
+  const harness = await makeHarness({ legacyActivation: true })
+  const task = harness.routes.get('/api/dsh-bridge/task')
+  const res = await callJson(task, { instruction: '旧宿主回退', cwd: 'E:/tmp/dsh-legacy' })
+  assert.equal(res.statusCode, 202)
+  assert.equal(harness.starts.length, 1)
+  assert.equal(harness.starts[0].request.prompt[0].text.includes('旧宿主回退'), true)
+  assert.deepEqual(harness.starts[0].request.toolFilter, { deny: ['dsh_collab_send', 'dsh_collab_review'] })
+})
+
+test('原生工具门控：subagent 会话看不到 dsh_collab_*（替代已移除的 activation toolFilter）', async () => {
+  const harness = await makeHarness()
+  assert.equal(harness.tools.length >= 2, true, '应注册两个原生工具')
+  for (const options of harness.toolOptions) {
+    assert.equal(typeof options?.when, 'function', '每个原生工具都必须带 when 门控')
+    assert.equal(options.when({ agent: { session: { header: { origin: 'subagent' } } } }), false, 'subagent 会话必须不可见')
+    assert.equal(options.when({ agent: { session: { header: { origin: undefined } } } }), true, '普通会话可见')
+    assert.equal(options.when({}), true, '没有 agent 上下文时保持可见（Codex 侧 HTTP/MCP 不受影响）')
+  }
 })
 
 test('provider 选择：DSH 0.2.2 的 spawn/fork 优先，外部 codex 永不选中', async () => {

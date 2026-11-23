@@ -7,10 +7,10 @@
 ## 安装两端
 
 1. 按根 README 安装我们的 DSH 网关及 Codex 侧插件/MCP/CLI（Codex CLI 0.167 用 `codex plugin ...` + `codex mcp add`），并在 Codex 中安装启用 `dsh` 协作插件。
-2. 在 DSH 的 desktop/web profile 单独安装并选中官方 Codex 子代理 bundle。选择与宿主配套的版本；不要把 npm 的 `latest` 标签当作宿主兼容性判断。例如 DSH `0.2.2-rc.1`：
+2. 在 DSH 的 desktop/web profile 单独安装并选中官方 Codex 子代理 bundle。选择与宿主配套的版本；不要把 npm 的 `latest` 标签当作宿主兼容性判断。例如 DSH `0.2.2-rc.5`：
 
    ```sh
-   dsh plugin --profile desktop add @deepseek-ai/dsh-subagent-codex@0.2.2-rc.1
+   dsh plugin --profile desktop add @deepseek-ai/dsh-subagent-codex@0.2.2-rc.5
    ```
 
 3. 检查 DSH 中出现工具 `subagent_codex`。如果安装器提示需要重启，先结束当前任务再重启该 profile。本机上述版本的验证中，bundle 与配置均热加载成功，不需要重启。

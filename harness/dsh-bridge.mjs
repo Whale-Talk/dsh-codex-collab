@@ -201,6 +201,8 @@ export async function apply(ctx) {
     ctx,
     llm,
     agents: () => (typeof agents !== 'undefined' ? agents : undefined),
+    // 运行时归属：0.2.2-rc.5 删除了 AgentRegistry.isOwnedBy，改由 subagents.rootOf(agent) 解析树根
+    subagents: () => (subagents === undefined ? undefined : subagents),
     // 官方选择意图（`model/selection`）用真实会话日志判定：同值的人工重选也必须被尊重
     readSessionEvents: (sessionId) => readSessionEvents(sessionId),
     // 默认选择只读快照（绝不用它写任何配置）
@@ -936,7 +938,10 @@ export async function apply(ctx) {
     }
     const handle = await agents.create({
       sessionId: 'dsh-bridge-owner-' + uid(),
-      meta: { cwd: bucket.cwd, origin: 'subagent', agentPreset: ownerPreset },
+      // 0.2.2-rc.5：`subagents.rootOf(caller)` 把 header.origin === 'subagent' 的 agent 视为
+      // 必须挂在托管 Activation 下的委派实例；owner 是普通根 agent，不能标 subagent（否则
+      // startActivation 报 "agent has no active runtime owner"）。preset 仍由 setup 挂载。
+      meta: { cwd: bucket.cwd, agentPreset: ownerPreset },
       agentOptions: modelOptions,
       setup: async (agentCtx) => {
         if (agentPresets !== undefined) await agentPresets.mount(agentCtx, ownerPreset)
@@ -959,15 +964,21 @@ export async function apply(ctx) {
 
   // DSH 0.2.2 起内置 provider 名是 `spawn` / `fork`（`subagent` 是 0.2.0 旧名）。
   // `codex` 这类外部 provider（官方 @deepseek-ai/dsh-subagent-codex 注册）走 Codex CLI 自己的
-  // 权限系统，不是本插件的 "DSH 编码工人" 语义——绝不能在 subagents.list() 里按顺序盲选到它。
-  // 可用 DSH_COLLAB_SUBAGENT_PROVIDER 显式指定（仍然禁止指向外部 provider）。
+  // 权限系统，不是本插件的 "DSH 编码工人" 语义——绝不能盲选到它。
+  // 0.2.2-rc.5 起 `subagents.list()` 已移除（升级指南 v0.2.1-rc.2/subagent-service-methods：
+  // "使用 getProvider(name) 检查已知 provider 名称；服务不再枚举全部已注册名称"），
+  // 因此这里只按已知名探测，可用 DSH_COLLAB_SUBAGENT_PROVIDER 显式指定（仍然禁止指向外部 provider）。
   const LOCAL_PROVIDER_PREFERENCE = ['subagent', 'spawn', 'fork']
   const EXTERNAL_PROVIDERS = new Set(['codex'])
+  const KNOWN_PROVIDER_NAMES = Array.from(new Set([...LOCAL_PROVIDER_PREFERENCE, ...EXTERNAL_PROVIDERS]))
   const supportsContinuable = (name) => {
     try {
       const p = subagents.getProvider(name)
       return p !== undefined && typeof p.prepareContinuable === 'function'
     } catch (e) { return false }
+  }
+  const providerExists = (name) => {
+    try { return subagents.getProvider(name) !== undefined } catch (e) { return false }
   }
   const pickProvider = () => {
     const override = typeof process.env.DSH_COLLAB_SUBAGENT_PROVIDER === 'string'
@@ -975,9 +986,6 @@ export async function apply(ctx) {
       : ''
     if (override !== '' && !EXTERNAL_PROVIDERS.has(override) && supportsContinuable(override)) return override
     for (const name of LOCAL_PROVIDER_PREFERENCE) if (supportsContinuable(name)) return name
-    let names = []
-    try { names = subagents.list() } catch (e) { return undefined }
-    for (const n of names) if (!EXTERNAL_PROVIDERS.has(n) && supportsContinuable(n)) return n
     return undefined
   }
   const ROLE_BRIEF = (cwd) => [
@@ -1028,26 +1036,35 @@ export async function apply(ctx) {
     const provider = pickProvider()
     if (provider === undefined) throw new Error('no continuable subagent provider registered')
     const digest = historyDigest()
-    const request = {
-      prompt: [{ type: 'text', text: (digest !== '' ? digest + '\n\n' : '') + brief + firstInstruction }],
-      parent,
-      toolFilter: { deny: ['dsh_collab_send', 'dsh_collab_review'] },
-    }
-    if (bucket.model !== null) request.agentOptions = { model: bucket.model }
+    const prompt = [{ type: 'text', text: (digest !== '' ? digest + '\n\n' : '') + brief + firstInstruction }]
+    const label = bucket.lane === '@review' ? 'codex-collab-reviewer' : 'codex-collab-worker-' + bucket.lane
+    // 预分配 childId：官方要求放在 **spec 顶层 childId**；有了它，worker 首个 `kind:user`（无 rpcId）
+    // 的 claim 才能按精确 id 认领路由。
+    const childId = typeof bucket.expectedChildId === 'string' && bucket.expectedChildId !== '' ? { childId: bucket.expectedChildId } : {}
+    // DSH 0.2.2 的 `SubagentActivationSpec` 直接把任务选项放在顶层（`prompt`/`parent`/`agentOptions`），
+    // 旧的嵌套 `request` 字段与 `toolFilter` 已移除；`toolFilter` 的禁止项改由原生工具的
+    // `register(def, { when })` 对 subagent 会话隐藏来保证（见下方工具注册）。
     const spec = {
       provider,
-      label: bucket.lane === '@review' ? 'codex-collab-reviewer' : 'codex-collab-worker-' + bucket.lane,
-      request,
-      // 预分配 childId：官方要求放在 **startContinuable 顶层 spec.childId**（不是 request.childId）；
-      // 有了它，worker 首个 `kind:user`（无 rpcId）的 claim 才能按精确 id 认领路由。
-      ...(typeof bucket.expectedChildId === 'string' && bucket.expectedChildId !== '' ? { childId: bucket.expectedChildId } : {}),
+      label,
+      prompt,
+      parent,
+      ...(bucket.model !== null ? { agentOptions: { model: bucket.model } } : {}),
+      ...childId,
       signal: signalOf(),
     }
-    // 0.2.1 uses activation delivery; 0.2.0 exposes the original continuable entry.
+    // 0.2.2+ uses activation delivery; 0.2.0 exposes the original continuable entry with the old nested request.
     // Caller delivery suppresses an unsolicited parent-model turn; lifecycle end remains authoritative.
     const started = typeof subagents.startActivation === 'function'
       ? await subagents.startActivation({ ...spec, delivery: 'caller' })
-      : await subagents.startContinuable(spec)
+      : await subagents.startContinuable({
+        provider,
+        label,
+        request: { prompt, parent, toolFilter: { deny: ['dsh_collab_send', 'dsh_collab_review'] } },
+        ...childId,
+        signal: signalOf(),
+      })
+
     if (started.result && typeof started.result.catch === 'function') void started.result.catch(() => {})
     bucket.childId = started.childId
     // durable child 的 **session id** 在 warm/cold 下都稳定：冷恢复后仍是同一个 id（官方参考脚本实测）
@@ -2039,7 +2056,7 @@ export async function apply(ctx) {
     // 模型路由（M2）：worker 也要在**首次请求之前**有归属——预先分配 childId 并登记计划，
     // 由 agent/inbox/claimed 用真实 agent/owner 核对后绑定（provider 不支持预分配时不会误绑）。
     if (routePolicy !== undefined) {
-      // worker 的 owner 必须在**登记路由之前**确定：claim 时用官方 isOwnedBy 核验，
+      // worker 的 owner 必须在**登记路由之前**确定：claim 时用官方 rootOf（旧宿主回退 isOwnedBy）核验，
       // 拿不到可信 owner 就不登记（fail-closed，绝不按 childId 撞一个就算接管）。
       const routeOwner = await ensureOwner(bucket)
       const reuseChildId = bucket.childId !== null && bucket.childId !== undefined ? bucket.childId : null
@@ -2888,7 +2905,14 @@ export async function apply(ctx) {
       try {
         const bucket = buckets.get(task.bucketKey) || reviewerBuckets.get(task.cwd)
         if (bucket !== undefined && bucket.childId !== null && bucket.agent !== null) {
-          subagents.interrupt(bucket.childId, bucket.agent)
+          // 0.2.2-rc.5 的 interrupt(targetSessionId, authority)：authority 是可信用户操作
+          // `{ kind: 'user' }` 或**精确 live 祖先 Agent** `{ kind: 'ancestor', agent }`。
+          // 这里我们是托管子级的创建祖先（owner），用 ancestor 权限；旧宿主回退旧签名。
+          try {
+            subagents.interrupt(bucket.childId, { kind: 'ancestor', agent: bucket.agent })
+          } catch (interruptError) {
+            subagents.interrupt(bucket.childId, bucket.agent)
+          }
           interrupted = true
         }
       } catch (e) {
@@ -3397,7 +3421,10 @@ export async function apply(ctx) {
         routeAuditTail: routeAuditReader.status(),
       }
       out.pending = tasks.filter((t) => isNonTerminal(t)).length
-      try { out.providers = subagents.list() } catch (e) { out.providers = ['list failed: ' + errText(e)] }
+      try {
+        // 0.2.2-rc.5 起 subagents 服务没有 list()：只探测已知名，不再枚举。
+        out.providers = KNOWN_PROVIDER_NAMES.filter((n) => providerExists(n))
+      } catch (e) { out.providers = ['probe failed: ' + errText(e)] }
       try { out.provider = pickProvider() ?? null } catch (e) { out.provider = 'pick failed: ' + errText(e) }
       if (agentPresets !== undefined) {
         try {
@@ -3472,6 +3499,15 @@ export async function apply(ctx) {
   }))
 
   // ---- 原生工具（宿主全局工具层）----
+  // DSH 0.2.2 移除了 SubagentActivationSpec 的 `toolFilter`（升级指南
+  // v0.2.1-alpha.1/subagent-preset-composition：由 Agent Preset 组装替代）。
+  // 这里改用 tools.register(def, { when }) 对原生工具做"仅非 subagent 会话可见"的门控：
+  // 编码/评审 worker 是 subagent 会话 → 看不到 dsh_collab_*，杜绝嵌套派活；主会话与 Codex 侧不受影响。
+  const isSubagentAgent = (agent) => {
+    const header = agent !== null && agent !== undefined && agent.session !== null && agent.session !== undefined ? agent.session.header : undefined
+    return header !== null && header !== undefined && header.origin === 'subagent'
+  }
+  const nativeToolAudience = (scope) => !isSubagentAgent(scope === null || scope === undefined ? undefined : scope.agent)
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'dsh_collab_send',
     description: '向 Codex 协作频道发送一条编码指令。默认新建编码子代理在指定工作目录执行;给出 sessionId 或 sessionQuery 时改为投递进那一条已有会话(会话自带的对话与上下文)。指令用中文。'
@@ -3581,7 +3617,7 @@ export async function apply(ctx) {
       }
       return { ...brief, status: task.status, result: task.result, error: task.error, reason: task.reason, ...(task.delivered === true ? { delivered: true, resend: false } : {}) }
     },
-  })))
+  }), { when: nativeToolAudience }))
 
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'dsh_collab_review',
@@ -3608,7 +3644,7 @@ export async function apply(ctx) {
       }
       return { taskId: task.taskId, status: task.status, cwd: task.cwd, result: task.result, error: task.error }
     },
-  })))
+  }), { when: nativeToolAudience }))
 
   ctx.effect(() => () => {
     for (const s of sockets) { try { s.destroy() } catch (e) {} }

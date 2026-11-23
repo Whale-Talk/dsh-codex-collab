@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.13 — 2026-11-23
+
+- 适配 DSH **0.2.2-rc.5**（本包上一验证基线为 0.2.2-rc.1），逐条对照安装版升级指南：
+  - `SubagentActivationSpec` 改为顶层 `prompt`/`parent`/`agentOptions`（移除嵌套 `request`；`toolFilter` 也被移除），旧宿主回退 `startContinuable` 的嵌套形态。
+  - 运行时归属改用 `subagents.rootOf(agent)` 与 expectedOwner 比较（`AgentRegistry.isOwnedBy`/`roots()` 已移除；旧宿主回退 `isOwnedBy`）；claim 仍 fail-closed。
+  - `subagents.list()`/`listChildren()`/`drainChildren()` 已移除：provider 探测改用 `getProvider()`（白名单 `subagent/spawn/fork`，排除外部 `codex`），`/debug` 的 `providers` 同步为按已知名探测。
+  - 取消改用 `subagents.interrupt(targetSessionId, { kind: 'ancestor', agent })`（旧宿主回退旧签名）。
+  - 原 `toolFilter` 的禁止项改由原生工具 `ctx.tools.register(def, { when })` 对 subagent 会话隐藏 `dsh_collab_send`/`dsh_collab_review`，杜绝 worker 嵌套派活。
+  - 更新 native 证据测试（提取闭包补 `@deepseek-ai/dsh-error`）、session-controller prompt 源码契约（rc.5 的 source/幂等/admission 形态）与激活 spec 回归；测试总数 **245**。
+  - 修正 owner 根 agent 的创建：rc.5 的 `subagents.rootOf()` 会把 `session.header.origin === 'subagent'` 的 agent 视为必须挂在托管 Activation 下的委派实例；owner 是普通根 agent，不能标 subagent（否则 `startActivation` 报 `agent has no active runtime owner`），改为只写 `cwd`/`agentPreset`。
+  - 真机验证（DSH **0.2.2-rc.5** 桌面宿主，端口 3080）：`/debug` 显示 `bridgeVersion=0.1.13`、`providers=spawn,fork,codex`、`provider=spawn`；真实 worker 冒烟任务 `accepted → done`（结果 `OK`），证明激活 spec/归属/结束事件全链路在 rc.5 上可用。
+- 对照的升级指南：v0.2.1-rc.2/subagent-activation-options、v0.2.1-rc.2/subagent-service-methods、v0.2.1-rc.3/subagent-runtime-ownership、v0.2.1-rc.2/subagent-user-controls、v0.2.1-alpha.1/subagent-preset-composition；v0.2.2-rc.1/rc.3/rc.4 的其余条目（账号通知、CUA、Forge、Terminal、web-search、window-drag 等）与本插件面无关，未改动。
+- Codex CLI 0.167 侧维持 0.1.12 的安装流程（`codex plugin` / `codex mcp`），无需改动；生产派活/审批/来源绑定/模型路由契约不变。
+
 ## 0.1.12 — 2026-11-11
 
 - 适配 **Codex CLI 0.167**：`codex mcp-server` 已被移除（`codex help mcp-server` → `unrecognized subcommand`）。bundle 的 `cordis.patch.yml` 自本版起**不再内置 `codex-mcp` 反向通道**（旧配置在新版只剩静默失败）；仅旧版 Codex（≤ 0.1xx）需要时，按 `templates/codex-mcp/` 手动合并该 `insert` 行。

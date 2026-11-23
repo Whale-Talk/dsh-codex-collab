@@ -62,8 +62,10 @@ test('DSH 0.2.1 activation entry is selected without invoking the removed contin
     assert.equal(calls.length, 1)
     assert.equal(calls[0].delivery, 'caller')
     assert.equal(calls[0].provider, 'subagent')
-    assert.equal(calls[0].request.parent.id, 'owner-1')
-    assert.ok(calls[0].request.prompt[0].text.includes('SDK_ACTIVATION'))
+    // DSH 0.2.2-rc.5：activation spec 顶层字段（parent/prompt），不再有嵌套 request
+    assert.equal(calls[0].parent.id, 'owner-1')
+    assert.ok(calls[0].prompt[0].text.includes('SDK_ACTIVATION'))
+    assert.equal(calls[0].request, undefined)
   } finally { await gateway.close() }
 })
 

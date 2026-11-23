@@ -24,7 +24,7 @@ let hasAsar = false
 try { fs.accessSync(ASAR); hasAsar = true } catch (e) { hasAsar = false }
 const SKIP = hasAsar ? false : 'app.asar 不在本机（DSH_ASAR=' + ASAR + '）——没有真实 SDK 就诚实跳过，绝不以 mock 冒充 native 证据'
 
-const roots = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-user-approval', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-llm', '@deepseek-ai/schemastery']
+const roots = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-user-approval', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-error', '@deepseek-ai/schemastery']
 let nativePromise = null
 let outDir = null
 

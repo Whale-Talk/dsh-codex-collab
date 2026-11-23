@@ -49,6 +49,9 @@
 **DSH 0.2.2-rc.1 变化**：该定义已移入 `@deepseek-ai/dsh-agent`（`stateVersion: 2`，内部常量不再导出），公开读取面是真实的
 `ctx.agents.turnBoundaryOf(session)`（`SessionProjectionRegistry` 投影）；本插件的契约测试已改为用真实 `AgentRegistry` + 投影验证同一语义
 （见 `test/delivery-native.test.mjs`），语义与队列消费判据不变。
+**DSH 0.2.2-rc.5 变化（0.1.13 追记）**：`sessionController.prompt` 的源码形态调整（Remote 侧先构造 `source`，`kind` 由内容空/非空决定，
+`rpcId = requestId` 不变；`SessionCommands.prompt` 用方法级 `this.hasPromptRequest(agent.session, requestId)` 去重、admission 仍异步）。
+`test/delivery-native.test.mjs` 的源码契约断言已同步到 rc.5，行为契约（queue/steer、幂等、durable 去重窗口）不变。
 
 ## 3. 设计结论（对实现的硬约束）
 

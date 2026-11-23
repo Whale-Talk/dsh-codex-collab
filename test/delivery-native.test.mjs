@@ -217,9 +217,12 @@ test('native: 真实源码契约——sessionController.prompt 的 rpcId/幂等/
     } finally { fs.closeSync(fd) }
   })()
   const flat = asarText.replace(/\s+/g, ' ')
-  assert.match(flat, /const source = \{ kind: "user", rpcId: request\.requestId/, 'prompt 必须把 requestId 写进 source.rpcId')
-  assert.match(flat, /if \(hasPromptRequest\(agent, request\.requestId\)\) return \{ accepted: true \};/, '同 requestId 重复 prompt 必须幂等返回 accepted（不再投递）')
+  // 0.2.2-rc.5：Remote prompt 先构造 durable source（kind 由内容空/非空决定，rpcId=requestId）
+  assert.match(flat, /const source = \{ kind: request\.content\.length === 0 \? "retry" : "user", rpcId: request\.requestId/, 'prompt 必须把 requestId 写进 source.rpcId')
+  // 幂等：SessionCommands.prompt 用 this.hasPromptRequest(agent.session, requestId) 判重
+  assert.match(flat, /if \(this\.hasPromptRequest\(agent\.session, request\.requestId\)\) return \{ accepted: true \};/, '同 requestId 重复 prompt 必须幂等返回 accepted（不再投递）')
   assert.match(flat, /if \(request\.mode === "steer"\) agent\.steer\(message\); else agent\.followup\(message\);/, 'mode 决定 steer/followup')
-  assert.match(flat, /const message = createUserMessage\(\{ content: await this\.ctx\.attachments\.admitPromptContent\(admission\.content\), source \}\);/, 'admission 是异步的（所以没有原子的 expectedTurn）')
-  assert.match(flat, /function hasPromptRequest\(agent, requestId\) \{[\s\S]{0,400}?agent\.session\.snapshotEvents\(\)\.some/, '去重窗口覆盖整个会话日志（durable），不只是内存队列')
+  // admission 异步：先 admit 内容，再 createUserMessage({ content, source })
+  assert.match(flat, /const content = await this\.ctx\.attachments\.admitPromptContent\(admission\.content\);/, 'admission 是异步的（所以没有原子的 expectedTurn）')
+  assert.match(flat, /hasPromptRequest\(session, requestId\) \{[\s\S]{0,1200}?session\.snapshotEvents\(receipts\.offset\)/, '去重窗口覆盖整个会话日志（durable），不只是内存队列')
 })

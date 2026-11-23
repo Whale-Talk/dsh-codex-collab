@@ -7,7 +7,7 @@
  *  2. 生命周期用 **closed + generation 门闩**：每个 await 之后、写盘/计数/返回配置之前复核；卸载即释放等待。
  *  3. 意图跨**连续托管任务**保留真实基线（不把我们的覆盖当成新的用户基线）；人工 `model/selection`
  *     事件（同值也算明确重选）优先于字符串比较；恢复是**完整合法配置**（清掉我们带上的 effort/maxTokens）。
- *  4. worker 必须核对 **expectedOwner + exact live 对象 + isOwnedBy**；拿不到 owner 就 fail-closed 不绑定。
+ *  4. worker 必须核对 **expectedOwner + exact live 对象 + 官方 rootOf 归属（旧宿主回退 isOwnedBy）**；拿不到 owner 就 fail-closed 不绑定。
  */
 import { createModelCatalog, selectRoute, createRouteSession, classifyFailure, boundedDelay, DEFAULT_ROUTE_LIMITS } from './model-routing.mjs'
 
@@ -48,6 +48,7 @@ export const createModelRouting = (options = {}) => {
   const llm = options.llm
   const now = typeof options.now === 'function' ? options.now : () => Date.now()
   const agentsOf = typeof options.agents === 'function' ? options.agents : () => undefined
+  const subagentsOf = typeof options.subagents === 'function' ? options.subagents : () => undefined
   const auditSink = typeof options.audit === 'function' ? options.audit : null
   const readSessionEvents = typeof options.readSessionEvents === 'function' ? options.readSessionEvents : null
   const limits = { ...DEFAULT_ROUTE_LIMITS, ...(options.limits || {}) }
@@ -81,10 +82,21 @@ export const createModelRouting = (options = {}) => {
     if (live === undefined || live === null || typeof live.get !== 'function') return undefined
     try { return live.get(agentId) } catch (e) { return undefined }
   }
-  const isOwnedBy = (childId, owner) => {
+  /**
+   * 运行时归属证明：DSH 0.2.2-rc.5 移除了 `AgentRegistry.isOwnedBy()`（升级指南
+   * v0.2.1-rc.3/subagent-runtime-ownership），改由 subagent 服务的 `rootOf(agent)`
+   * 通过托管 Activation 解析树根：普通存活 Agent 返回自身，非托管/失效实例抛 UNAUTHORIZED。
+   * 仍保留旧宿主的 `agents.isOwnedBy` 回退；两套都拿不到 → null（fail-closed，绝不放行）。
+   */
+  const isOwnedBy = (childAgent, ownerAgent) => {
+    if (childAgent === null || childAgent === undefined || ownerAgent === null || ownerAgent === undefined) return null
+    const sub = subagentsOf()
+    if (sub !== undefined && sub !== null && typeof sub.rootOf === 'function') {
+      try { return sub.rootOf(childAgent) === ownerAgent } catch (e) { return false }
+    }
     const live = agentsOf()
-    if (live === undefined || live === null || typeof live.isOwnedBy !== 'function') return null   // 无法证明 → null（fail-closed）
-    try { return live.isOwnedBy(childId, owner) === true } catch (e) { return null }
+    if (live === undefined || live === null || typeof live.isOwnedBy !== 'function') return null
+    try { return live.isOwnedBy(childAgent.id, ownerAgent) === true } catch (e) { return null }
   }
 
   /** 官方选择意图：会话里最后一条 `model/selection` 的 seq（同值也算"人工明确重选"）。 */
@@ -322,7 +334,7 @@ export const createModelRouting = (options = {}) => {
   /**
    * 首请求归属的**统一口径**（execution 决定通道；rpcId 只是关联标识，**不是授权**）：
    *  - exact live registry 对象（ID 不能代替对象身份）；
-   *  - worker 执行目标：**精确 childId** + 可信 expectedOwner（当前 live 对象）+ 官方 isOwnedBy + parent lineage；
+   *  - worker 执行目标：**精确 childId** + 可信 expectedOwner（当前 live 对象）+ 官方 rootOf 归属（旧宿主回退 isOwnedBy）+ parent lineage；
    *  - session 执行目标：claimed session 必须等于登记 session；
    *  - 任何一项失败 → 拒绝且**不消耗 plan**（真正的预期 child 之后仍可认领）。
    */
@@ -341,7 +353,7 @@ export const createModelRouting = (options = {}) => {
       if (typeof plan.expectedOwner !== 'string' || plan.expectedOwner === '') return { ok: false, reason: 'worker-owner-unknown' }
       const ownerAgent = liveAgentOf(plan.expectedOwner)
       if (registryHasGet && (ownerAgent === undefined || ownerAgent === null)) return { ok: false, reason: 'worker-owner-not-live', expectedOwner: plan.expectedOwner }
-      const owned = isOwnedBy(agent.id, ownerAgent)
+      const owned = isOwnedBy(agent, ownerAgent)
       if (owned !== true) return { ok: false, reason: owned === false ? 'worker-owner-mismatch' : 'worker-owner-unverifiable', expectedOwner: plan.expectedOwner }
       const header = agent !== null && agent !== undefined && agent.session !== null && agent.session !== undefined ? agent.session.header : undefined
       const parentSession = header !== null && header !== undefined ? header.parentSession : undefined
