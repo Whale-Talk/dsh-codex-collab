@@ -1,0 +1,152 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH × Codex collaboration",
+    "zh": "DSH × Codex 双向编码协作"
+  },
+  "description": {
+    "en": "Codex-led coding collaboration for DeepSeek Harness: task delegation to DSH subagent workers, live progress, independent review, and a zero-dependency MCP server.",
+    "zh": "由 Codex 主导的 DeepSeek Harness 编码协作：向 DSH 子代理工人派活、实时查看进度、独立评审，并提供零依赖 MCP 服务器。"
+  },
+  "metadata": {
+    "categories": {
+      "coding": {
+        "title": {
+          "en": "Coding & development",
+          "zh": "编程与开发"
+        }
+      },
+      "integration": {
+        "title": {
+          "en": "Integration & automation",
+          "zh": "集成与自动化"
+        }
+      }
+    },
+    "labels": {
+      "codex": {
+        "title": {
+          "en": "Codex",
+          "zh": "Codex"
+        }
+      },
+      "deepseek-harness": {
+        "title": {
+          "en": "DeepSeek Harness",
+          "zh": "DeepSeek Harness"
+        }
+      },
+      "mcp": {
+        "title": {
+          "en": "MCP",
+          "zh": "MCP"
+        }
+      },
+      "subagent": {
+        "title": {
+          "en": "Subagent",
+          "zh": "子代理"
+        }
+      },
+      "code-review": {
+        "title": {
+          "en": "Code review",
+          "zh": "代码评审"
+        }
+      },
+      "multi-agent": {
+        "title": {
+          "en": "Multi-agent",
+          "zh": "多代理"
+        }
+      },
+      "pair-programming": {
+        "title": {
+          "en": "Pair programming",
+          "zh": "结对编程"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "@whaletalk/dsh-codex-collab",
+      "title": {
+        "en": "DSH × Codex collaboration",
+        "zh": "DSH × Codex 双向编码协作"
+      },
+      "description": {
+        "en": "Codex dispatches coding tasks to DeepSeek Harness subagent workers, follows progress and results, and can request an independent reviewer subagent. Includes a DSH host gateway, a zero-dependency MCP server with 9 tools, and a Codex skill.",
+        "zh": "Codex 把编码任务派给 DeepSeek Harness 子代理工人，实时查看进度与结果，并可另请独立评审子代理。包含 DSH 宿主网关、9 个工具的零依赖 MCP 服务器和 Codex 技能。"
+      },
+      "icon": "https://raw.githubusercontent.com/Whale-Talk/dsh-codex-collab/main/icon.svg",
+      "author": "Whale-Talk (FuJackGao)",
+      "homepage": "https://github.com/Whale-Talk/dsh-codex-collab#readme",
+      "repository": {
+        "url": "https://github.com/Whale-Talk/dsh-codex-collab"
+      },
+      "metadata": {
+        "category": "coding",
+        "labels": [
+          "codex",
+          "deepseek-harness",
+          "mcp",
+          "subagent",
+          "code-review",
+          "multi-agent",
+          "pair-programming"
+        ],
+        "keywords": [
+          "codex",
+          "deepseek harness",
+          "dsh",
+          "dsh plugin",
+          "mcp",
+          "subagent",
+          "coding agent",
+          "code review",
+          "pair programming",
+          "multi-agent",
+          "task delegation",
+          "agent orchestration",
+          "编码协作",
+          "代码评审",
+          "子代理",
+          "双向协作"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.12",
+          "publishTimestamp": 1794335728,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-0 <0.3.0"
+          }
+        },
+        {
+          "version": "0.1.13",
+          "publishTimestamp": 1795430593,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-0 <0.3.0"
+          }
+        },
+        {
+          "version": "0.1.14",
+          "publishTimestamp": 1797492043,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.3 <0.4.0"
+          }
+        }
+      ]
+    }
+  ]
+}

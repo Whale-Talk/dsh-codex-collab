@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH × Codex collaboration",
+    "description": "Bidirectional coding collaboration between Codex and DeepSeek Harness: Codex dispatches coding tasks to DSH subagent workers, follows progress and results, and can request an independent reviewer subagent. Includes a DSH host gateway, a zero-dependency MCP server with 9 tools (dsh_task, dsh_sessions, dsh_task_status, dsh_task_cancel, dsh_review, dsh_read_file, dsh_approvals, dsh_approval_decide, dsh_models), and a Codex skill. Requires DSH >=0.3.0-rc.3 and the Codex-side plugin/MCP setup in the README; pin the DSH gateway port (3080 is recommended). Tasks run local DSH subagents with your configured models; approval delegation is opt-in per task; disabling the bundle stops the gateway and its tools. It does not post into an already-open ChatGPT desktop conversation."
+  }
+}

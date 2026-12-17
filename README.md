@@ -8,7 +8,7 @@
 
 [安装与下载](#安装) · [升级方法](#升级到新版本) · [官方 Codex 子代理（可选）](docs/OFFICIAL_CODEX_SUBAGENT.md) · [使用示例](#使用) · [npm 包](https://www.npmjs.com/package/@whaletalk/dsh-codex-collab) · [GitHub 源码](https://github.com/Whale-Talk/dsh-codex-collab)
 
-> **版本说明**：0.1.14 适配 DSH **0.3.0-rc.3**（`engines.dsh: >=0.3.0-rc.3 <0.4.0`；本地 subagent provider 改为 `continuable: true` 声明、`ctx.tools.register(def, { when })` 移除后改用 `execute(args, exec)` 的 subagent 调用方拒绝 + 子作用域 `ctx.tools.restrict`、`SessionProjectionRegistry` 注入 `ctx.sessionData`、Session 类移到 `dsh-session-store`）。Codex CLI 0.177.4 的 `codex plugin` / `codex mcp` 命令面不变，插件清单仍兼容。升级时同时更新 DSH 网关和 Codex 侧插件/MCP/CLI，并重启 DSH 使新模块生效。
+> **版本说明**：0.1.15 增加插件商店可发现性元数据（`index.json` 插件索引、locale/icon、扩充 keywords）。0.1.14 适配 DSH **0.3.0-rc.3**（`engines.dsh: >=0.3.0-rc.3 <0.4.0`；本地 subagent provider 改为 `continuable: true` 声明、`ctx.tools.register(def, { when })` 移除后改用 `execute(args, exec)` 的 subagent 调用方拒绝 + 子作用域 `ctx.tools.restrict`、`SessionProjectionRegistry` 注入 `ctx.sessionData`、Session 类移到 `dsh-session-store`）。Codex CLI 0.177.4 的 `codex plugin` / `codex mcp` 命令面不变，插件清单仍兼容。升级时同时更新 DSH 网关和 Codex 侧插件/MCP/CLI，并重启 DSH 使新模块生效。
 
 **Codex 主导，DeepSeek 执行，Codex 验收。** 一个插件体系，让 ChatGPT（Codex）像项目经理一样把编码任务派给本机 DeepSeek Harness 的编码子代理，实时回传结果，读文件验收，并由独立评审员实际跑通构建/测试后出具评审报告。
 
@@ -156,6 +156,18 @@ codex plugin add dsh@dsh-local     # 刷新 Codex 插件缓存到新版本（本
 - **刚发布的版本约 24 小时内装不上**：profile 的 pnpm 带 `minimumReleaseAge` 供应链冷却（`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`）。管理器会把它写进 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 才放行；手工安装可临时加 `--config.minimumReleaseAge=0`。
 
 > 本包只提供 bundle patch，不含 profile 之外的强依赖：`@deepseek-ai/dsh-tools` 是 optional peer，由 DSH 安装树在运行时提供。因此 `npm install` 不会去 registry 拉它，也不会因它缺失而报错。
+
+### 在 DSH 插件「发现」中找到本插件
+
+本仓库根目录的 **`index.json`** 是一个符合 DSH 插件索引格式 v1 的索引源：中英文标题与描述、分类（编程与开发）、7 个标签（Codex、DeepSeek Harness、MCP、子代理、代码评审、多代理、结对编程）、关键词，以及已发布版本的 `engines.dsh` 与发布时间。
+
+1. DSH 插件页 → **实验性插件** → 打开「自定义插件索引」（`@deepseek-ai/dsh-experimental-plugin-market-bundle`）→ **发现** → **添加索引源**
+2. 填入以下任一地址：
+   - `https://raw.githubusercontent.com/Whale-Talk/dsh-codex-collab/main/index.json`
+   - 或 Git 源 `git+https://github.com/Whale-Talk/dsh-codex-collab.git`（读取默认分支根目录的 `index.json`）
+3. 在卡片上点**安装** → 确认 → 重启 DSH。
+
+本包同时提供 DSH 插件管理器的展示元数据（`locale/en.json`、`locale/zh.json`、`icon.svg`，以及 `bridge` 行自己的 locale 与图标导出）、npm `keywords`（`codex`、`deepseek-harness`、`dsh-plugin`、`mcp`、`subagent`、`code-review` 等）和 GitHub topics，方便在插件商店/索引中搜索到。
 
 <details>
 <summary>不想用 npm？仍可手工安装（源码方式）</summary>
@@ -523,7 +535,7 @@ node --test test/*.test.mjs            # 全部行为回归（CI 用的是这条
 
 - 路由级测试会断言 **worker 分支确实调用了 `startContinuable`**、**session 分支只调用 `prompt` 且不建 owner/子代理**——这类"参数遮蔽/串线"缺陷只有在这一层才抓得到（v0.1.2~0.1.4 的 `deliver` 遮蔽 bug 就是它抓回来的）。
 - `test/dsh-compat.test.mjs` 是宿主/边界守卫：DSH 升级时核对 `engines.dsh` 与 SDK 入口是否漂移；同时断言 bundle patch 不再内置 Codex 0.167 已移除的 `codex mcp-server`，而旧版模板仍保留该可选通道。
-- CI（`.github/workflows/publish.yml`）每次 tag 都跑：语法检查 → 单测（当前 **246 项**）→ 包契约 → 版本号三处一致 → tarball 清单 → 干净目录安装 + CLI/MCP 冒烟 → **9 工具**握手断言 → bridge 导出契约。**任何一步失败都不会发布**。
+- CI（`.github/workflows/publish.yml`）每次 tag 都跑：语法检查 → 单测（当前 **248 项**）→ 包契约 → 版本号三处一致 → tarball 清单 → 干净目录安装 + CLI/MCP 冒烟 → **9 工具**握手断言 → bridge 导出契约。**任何一步失败都不会发布**。
 - 发布：`package.json` / `.codex-plugin/plugin.json` / `mcp/dsh-mcp.mjs` 的 `SERVER_VERSION` 三处同步改版本 → commit → 打 tag `vX.Y.Z` → 推 tag，CI 自动带 provenance 发布。
 
 ## 项目来源与鸣谢

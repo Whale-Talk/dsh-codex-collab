@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Codex collaboration bridge",
+    "description": "DeepSeek Harness host gateway row for DSH × Codex collaboration: serves the /api/dsh-bridge/* HTTP and WebSocket routes, dispatches and observes DSH subagent workers and reviewers, and exposes the dsh_collab_send and dsh_collab_review native tools. Host-only: present only in web/desktop profiles where webServer exists. Disabling the row stops the gateway; the Codex-side MCP server and skills live in the same package and are unaffected."
+  }
+}

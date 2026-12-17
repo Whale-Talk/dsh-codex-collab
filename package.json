@@ -1,6 +1,6 @@
 {
   "name": "@whaletalk/dsh-codex-collab",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "Codex × DeepSeek Harness 双向编码协作：Codex 主导派活与验收，DeepSeek Harness 编码子代理在共享工作目录执行并回传，独立评审子代理实际跑通构建/测试后出具报告。提供 DSH 宿主网关插件、零依赖 MCP 服务器与 Codex 技能三件套。",
   "license": "MIT",
   "type": "module",
@@ -18,7 +18,11 @@
     ".": "./harness/dsh-bridge.mjs",
     "./bridge": "./harness/dsh-bridge.mjs",
     "./mcp": "./mcp/dsh-mcp.mjs",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./bridge/locale/*.json": "./bridge/locale/*.json",
+    "./bridge/icon": "./icon.svg"
   },
   "files": [
     "harness/",
@@ -30,19 +34,34 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "dsh-banner.png.png"
+    "dsh-banner.png.png",
+    "locale/",
+    "bridge/",
+    "icon.svg"
   ],
   "keywords": [
     "deepseek",
     "deepseek-harness",
+    "deepseek-harness-plugin",
     "dsh",
     "dsh-plugin",
+    "dsh-bundle",
     "codex",
+    "openai-codex",
+    "codex-cli",
     "mcp",
+    "mcp-server",
+    "model-context-protocol",
     "collaboration",
     "coding-agent",
     "code-review",
-    "pair-programming"
+    "pair-programming",
+    "subagent",
+    "multi-agent",
+    "agent-orchestration",
+    "ai-coding",
+    "developer-tools",
+    "automation"
   ],
   "author": "FuJackGao",
   "repository": {
@@ -68,5 +87,6 @@
     "@deepseek-ai/dsh-tools": {
       "optional": true
     }
-  }
+  },
+  "icon": "./icon.svg"
 }

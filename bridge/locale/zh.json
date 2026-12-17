@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Codex 协作网关",
+    "description": "DSH × Codex 双向编码协作的 DeepSeek Harness 宿主网关行：提供 /api/dsh-bridge/* HTTP 与 WebSocket 路由，派发并观察 DSH 子代理工人和评审员，并暴露 dsh_collab_send / dsh_collab_review 原生工具。仅宿主：只在有 webServer 的 web/desktop profile 中出现。停用该行会停止网关；同包的 Codex 侧 MCP 服务器与技能不受影响。"
+  }
+}

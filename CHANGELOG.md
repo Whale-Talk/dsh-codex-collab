@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.15 — 2026-12-17
+
+- 插件商店可发现性元数据：
+  - 仓库根新增 **`index.json`**（DSH plugin-market 索引格式 v1）：中英文标题/描述、分类 `coding`、7 个标签、关键词，以及 0.1.12–0.1.15 各版本的发布时间与 `engines.dsh`。DSH 插件页「发现 → 添加索引源」填 `https://raw.githubusercontent.com/Whale-Talk/dsh-codex-collab/main/index.json` 或 `git+https://github.com/Whale-Talk/dsh-codex-collab.git` 即可浏览安装。
+  - DSH 插件管理器展示元数据：`locale/en.json`、`locale/zh.json`、`icon.svg`（原创双向循环箭头），以及 bridge 行自己的 `bridge/locale/*.json` 与图标导出；`package.json` 增加 `icon`、`exports`（`./locale/*.json`、`./icon`、`./bridge/locale/*.json`、`./bridge/icon`），`files` 收录 `locale/`、`bridge/`、`icon.svg`。
+  - npm `keywords` 10 → 22 个（`deepseek-harness-plugin`、`dsh-bundle`、`openai-codex`、`codex-cli`、`mcp-server`、`subagent`、`multi-agent`、`code-review` 等）；Codex 插件 manifest `keywords` 5 → 13 个；GitHub 仓库 topics 已设置。
+  - 新增 `test/market-metadata.test.mjs`（2 项）守住索引、locale、icon、exports/files、keywords；测试总数 **248** 项。
+- 代码/行为与 0.1.14 相同（DSH 0.3.0-rc.3 / Codex 0.177.4）。
+
 ## 0.1.14 — 2026-12-17
 
 - 适配 DSH **0.3.0-rc.3**（上一验证基线 0.2.2-rc.5）；`engines.dsh` 收紧为 `>=0.3.0-rc.3 <0.4.0`（0.3.0 的 prerelease 需要显式 prerelease comparator，旧的 `<0.3.0` 被宿主拒绝）。
