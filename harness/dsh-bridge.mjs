@@ -974,7 +974,10 @@ export async function apply(ctx) {
   const supportsContinuable = (name) => {
     try {
       const p = subagents.getProvider(name)
-      return p !== undefined && typeof p.prepareContinuable === 'function'
+      if (p === undefined || p === null) return false
+      // DSH 0.3.0 起本地 provider 以 `continuable: true` 声明（prepareContinuable 已移除；
+      // 升级指南 v0.2.3-alpha.4/subagent-continuable-provider）。旧宿主回退旧判断。
+      return p.continuable === true || typeof p.prepareContinuable === 'function'
     } catch (e) { return false }
   }
   const providerExists = (name) => {
@@ -1067,6 +1070,15 @@ export async function apply(ctx) {
 
     if (started.result && typeof started.result.catch === 'function') void started.result.catch(() => {})
     bucket.childId = started.childId
+    // DSH 0.3.0 移除了 register(def, { when })；除 execute() 内的 subagent 调用方拒绝外，
+    // 再对子 agent 作用域 best-effort 加工具限制（restrict）隐藏 dsh_collab_*。失败不影响派活。
+    try {
+      const childAgent = typeof agents.get === 'function' ? agents.get(started.childId) : undefined
+      const childTools = childAgent !== null && childAgent !== undefined && childAgent.ctx !== null && childAgent.ctx !== undefined ? childAgent.ctx.tools : undefined
+      if (childTools !== undefined && childTools !== null && typeof childTools.restrict === 'function') {
+        childTools.restrict({ deny: ['dsh_collab_send', 'dsh_collab_review'] })
+      }
+    } catch (e) { console.error('[dsh-bridge] worker tool restrict failed:', errText(e).slice(0, 160)) }
     // durable child 的 **session id** 在 warm/cold 下都稳定：冷恢复后仍是同一个 id（官方参考脚本实测）
     bucket.childSessionId = typeof started.sessionId === 'string' && started.sessionId !== '' ? started.sessionId : started.childId
     console.log('[dsh-bridge] worker started for', bucket.key, ':', bucket.childId, 'model:', bucket.model)
@@ -3499,15 +3511,16 @@ export async function apply(ctx) {
   }))
 
   // ---- 原生工具（宿主全局工具层）----
-  // DSH 0.2.2 移除了 SubagentActivationSpec 的 `toolFilter`（升级指南
-  // v0.2.1-alpha.1/subagent-preset-composition：由 Agent Preset 组装替代）。
-  // 这里改用 tools.register(def, { when }) 对原生工具做"仅非 subagent 会话可见"的门控：
-  // 编码/评审 worker 是 subagent 会话 → 看不到 dsh_collab_*，杜绝嵌套派活；主会话与 Codex 侧不受影响。
+  // DSH 0.3.0 移除了 `ctx.tools.register(def, { when })`（升级指南 v0.2.3-alpha.2/tool-registry-roots）。
+  // 原生工具恢复为全局注册，并在 execute(args, exec) 里做调用方门控：exec.agent 是 subagent 会话
+  // （header.origin === 'subagent'）时直接拒绝，杜绝 worker 嵌套派活；主会话与 Codex 侧不受影响。
+  // 另在子代理创建后 best-effort 用子 agent 作用域 ctx.tools.restrict({ deny }) 隐藏这两个工具。
   const isSubagentAgent = (agent) => {
     const header = agent !== null && agent !== undefined && agent.session !== null && agent.session !== undefined ? agent.session.header : undefined
     return header !== null && header !== undefined && header.origin === 'subagent'
   }
-  const nativeToolAudience = (scope) => !isSubagentAgent(scope === null || scope === undefined ? undefined : scope.agent)
+  const isSubagentCaller = (exec) => isSubagentAgent(exec !== null && exec !== undefined ? exec.agent : undefined)
+  const SUBAGENT_TOOL_REFUSAL = { ok: false, reason: 'subagent-forbidden', error: 'dsh_collab_* 只对主会话开放：编码/评审 subagent 不能再次派活' }
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'dsh_collab_send',
     description: '向 Codex 协作频道发送一条编码指令。默认新建编码子代理在指定工作目录执行;给出 sessionId 或 sessionQuery 时改为投递进那一条已有会话(会话自带的对话与上下文)。指令用中文。'
@@ -3529,7 +3542,8 @@ export async function apply(ctx) {
       wait: { type: 'boolean', description: '为 true 时等待结果(最长 15 分钟)。' },
     },
     output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
-    async execute(args) {
+    async execute(args, exec) {
+      if (isSubagentCaller(exec)) return SUBAGENT_TOOL_REFUSAL
       const classified = classifyTarget(args)
       if (!classified.ok) return { ok: false, reason: classified.reason, error: classified.message }
       const origin = originOf(args)
@@ -3617,7 +3631,7 @@ export async function apply(ctx) {
       }
       return { ...brief, status: task.status, result: task.result, error: task.error, reason: task.reason, ...(task.delivered === true ? { delivered: true, resend: false } : {}) }
     },
-  }), { when: nativeToolAudience }))
+  })))
 
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'dsh_collab_review',
@@ -3630,7 +3644,8 @@ export async function apply(ctx) {
       wait: { type: 'boolean', description: '为 true 时等待评审结果(最长 15 分钟)。' },
     },
     output: { schema: { type: 'json' }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }] },
-    async execute(args) {
+    async execute(args, exec) {
+      if (isSubagentCaller(exec)) return SUBAGENT_TOOL_REFUSAL
       const origin = originOf(args)
       if (!origin.ok) return { ok: false, reason: ASSOC_REASONS.INVALID_ORIGIN, error: 'originThreadId must be a non-empty string (<= 200 chars, no control characters)' }
       const task = await submitReview(args.cwd, args.diff, args.focus, undefined, origin.originThreadId)
@@ -3644,7 +3659,7 @@ export async function apply(ctx) {
       }
       return { taskId: task.taskId, status: task.status, cwd: task.cwd, result: task.result, error: task.error }
     },
-  }), { when: nativeToolAudience }))
+  })))
 
   ctx.effect(() => () => {
     for (const s of sockets) { try { s.destroy() } catch (e) {} }

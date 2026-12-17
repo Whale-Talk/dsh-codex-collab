@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.14 — 2026-12-17
+
+- 适配 DSH **0.3.0-rc.3**（上一验证基线 0.2.2-rc.5）；`engines.dsh` 收紧为 `>=0.3.0-rc.3 <0.4.0`（0.3.0 的 prerelease 需要显式 prerelease comparator，旧的 `<0.3.0` 被宿主拒绝）。
+  - `SubagentProvider.prepareContinuable()` 移除：本地 provider 改为 `continuable: true` 声明（v0.2.3-alpha.4/subagent-continuable-provider）；`supportsContinuable` 同时接受新声明与旧函数。
+  - `ctx.tools.register(def, { when })` 移除（工具执行器改为根注册表，v0.2.3-alpha.2/tool-registry-roots）：原生工具恢复全局注册，改为在 `execute(args, exec)` 内拒绝 `exec.agent.session.header.origin === 'subagent'` 的调用方（返回 `reason: 'subagent-forbidden'`）；子代理创建后 best-effort 在子 agent 作用域 `ctx.tools.restrict({ deny: ['dsh_collab_send','dsh_collab_review'] })` 隐藏这两个工具。
+  - `SessionProjectionRegistry` 注入 `ctx.sessionData`（没有 provider 不激活，v0.2.3-alpha.4/session-state-map）：native 测试 harness 先挂真实 `SessionDataService`（`@deepseek-ai/dsh-session-data`）；Session 类移入 `dsh-session-store`，`snapshotEvents` 契约路径更新。
+  - inbox 源码契约：0.3.0 的 `claim()` 增加 `claimDiscarded` 复位与逐条 `agent/inbox/claimed` 发出、`clear()` 先 `claimDiscarded = true`；`delivery-native.test.mjs` 断言同步。
+  - 测试 **246** 项通过；真机验证（0.3.0-rc.3 临时 web profile，0.1.14）：加载成功、providers=`spawn,fork` / provider=`spawn`（`continuable:true` 识别）、任务 `accepted → done`（结果 `OK`）。
+- Codex CLI 0.177.4：`codex plugin` / `codex mcp` 命令面不变，插件清单与 MCP 配置仍兼容，无需改代码；只刷新 Codex 插件缓存版本到 0.1.14。
+- 注：DSH 0.3.0-rc.3 启动时仍会因其它第三方/官方插件（computer-use 0.2.2-rc.1、tencent-meeting 0.3.0-rc.2 等）的要求不匹配而拒绝它们，与本插件无关。
+
 ## 0.1.13 — 2026-11-23
 
 - 适配 DSH **0.2.2-rc.5**（本包上一验证基线为 0.2.2-rc.1），逐条对照安装版升级指南：

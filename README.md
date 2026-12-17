@@ -8,7 +8,7 @@
 
 [安装与下载](#安装) · [升级方法](#升级到新版本) · [官方 Codex 子代理（可选）](docs/OFFICIAL_CODEX_SUBAGENT.md) · [使用示例](#使用) · [npm 包](https://www.npmjs.com/package/@whaletalk/dsh-codex-collab) · [GitHub 源码](https://github.com/Whale-Talk/dsh-codex-collab)
 
-> **版本说明**：0.1.13 适配 DSH **0.2.2-rc.5**（激活 spec 顶层字段、`rootOf` 归属、`getProvider` 探测、`interrupt(target, authority)`、原生工具按会话门控）与 Codex CLI 0.167（`codex plugin` / `codex mcp` 安装流程；`codex mcp-server` 已移除，反向通道改为旧版可选），并给出把桌面端 GUI 端口固定为 3080 的配置。升级时同时更新 DSH 网关和 Codex 侧插件/MCP/CLI，并重启 DSH 使新模块生效。
+> **版本说明**：0.1.14 适配 DSH **0.3.0-rc.3**（`engines.dsh: >=0.3.0-rc.3 <0.4.0`；本地 subagent provider 改为 `continuable: true` 声明、`ctx.tools.register(def, { when })` 移除后改用 `execute(args, exec)` 的 subagent 调用方拒绝 + 子作用域 `ctx.tools.restrict`、`SessionProjectionRegistry` 注入 `ctx.sessionData`、Session 类移到 `dsh-session-store`）。Codex CLI 0.177.4 的 `codex plugin` / `codex mcp` 命令面不变，插件清单仍兼容。升级时同时更新 DSH 网关和 Codex 侧插件/MCP/CLI，并重启 DSH 使新模块生效。
 
 **Codex 主导，DeepSeek 执行，Codex 验收。** 一个插件体系，让 ChatGPT（Codex）像项目经理一样把编码任务派给本机 DeepSeek Harness 的编码子代理，实时回传结果，读文件验收，并由独立评审员实际跑通构建/测试后出具评审报告。
 
@@ -65,7 +65,7 @@ flowchart LR
 
 同一会话的任务共享增量观察；健康的同进程事件或 follow 连接不会再每 2.5 秒全量读取历史。启动和断流补缺使用 SDK 的 `observeSession({ projectionMode: "none" })`，及时释放观察租约；旧 SDK 才降级到串行的 `readSession`。后台失败会退避，慢检查不会重叠，空闲 worker 不读取历史。
 
-兼容 DSH 0.2.0 / 0.2.1 / 0.2.2-rc.1 / 0.2.2-rc.5 的子代理入口（0.2.2 起审批状态与回合/步进边界改由会话投影提供，契约测试已同步到新接口）。0.1.12 起 provider 选择改为显式白名单 `subagent → spawn → fork`，官方 `dsh-subagent-codex` 注册的外部 `codex` provider 不会被误选（仍可用 `DSH_COLLAB_SUBAGENT_PROVIDER` 覆盖，但外部 provider 会被拒绝）。0.1.13 适配 **DSH 0.2.2-rc.5 移除的 API**：`SubagentActivationSpec` 用顶层 `prompt`/`parent`（不再有嵌套 `request`/`toolFilter`）；归属校验用 `subagents.rootOf(agent)`（旧宿主回退 `agents.isOwnedBy`）；provider 枚举改用 `getProvider` 探测（`subagents.list()` 已移除）；取消用 `interrupt(target, { kind: 'ancestor', agent })`；原 `toolFilter` 的禁止项改由原生工具 `register(def, { when })` 对 subagent 会话隐藏来保证。worker 长时间安静时只报告未确认，继续保留该任务的执行占用，收到官方结束后再回填结果；不会把旧结果交给后来派发的任务。
+兼容 DSH **0.3.0-rc.3** 的子代理入口（0.2.2 起审批状态与回合/步进边界改由会话投影提供，契约测试已同步到新接口）。0.1.12 起 provider 选择改为显式白名单 `subagent → spawn → fork`，官方 `dsh-subagent-codex` 注册的外部 `codex` provider 不会被误选（仍可用 `DSH_COLLAB_SUBAGENT_PROVIDER` 覆盖，但外部 provider 会被拒绝）。0.1.13 适配 0.2.2-rc.5 的顶层 activation spec、`rootOf` 归属（回退 `isOwnedBy`）、`getProvider` 探测与 `interrupt(target, authority)`。0.1.14 适配 **DSH 0.3.0-rc.3 移除的 API**：本地 provider 改为 `continuable: true` 声明（`prepareContinuable` 已移除，旧宿主仍回退旧判断）；`ctx.tools.register(def, { when })` 已移除（工具执行器改为根注册表）→ 原生工具恢复全局注册并在 `execute(args, exec)` 中拒绝 subagent 调用方（`subagent-forbidden`），子代理创建后在子 agent 作用域 `ctx.tools.restrict({ deny })` 隐藏 `dsh_collab_*`；`SessionProjectionRegistry` 注入 `ctx.sessionData`（native 测试挂真实 `SessionDataService`）；Session 类与 `snapshotEvents` 移至 `dsh-session-store`/`dsh-session-data`。worker 长时间安静时只报告未确认，继续保留该任务的执行占用，收到官方结束后再回填结果；不会把旧结果交给后来派发的任务。
 
 审批和人工模型选择仍要求新鲜证据。事件缺口、读取失败或缓冲溢出会补缺或返回未确认，不会把缓存当作批准依据。增量回放与慢读缓冲各有 4 MiB 上限，不保留工具结果正文；任务自身的最终回答仍按原有方式返回。
 
@@ -311,10 +311,10 @@ dsh-task --in "<继续推进的指令>" --session "session-example-…" --origin
 
 `@deepseek-ai/dsh-subagent-codex` 是 DSH 官方包：由 DSH 直接驱动 Codex CLI，提供全局工具 **`subagent_codex`**，每次任务新建临时 Codex 线程，完成后回传答案或失败信息，不支持给这次子任务续聊。本插件与它共存——Codex → DSH 派活、queue/steer、来源绑定与审批委托继续由网关负责。
 
-官方运行时是**独立可选依赖**，本包不会自动安装它。应选择与当前 DSH 宿主配套的版本；例如宿主为 `0.2.2-rc.5`：
+官方运行时是**独立可选依赖**，本包不会自动安装它。应选择与当前 DSH 宿主配套的版本；例如宿主为 `0.3.0-rc.3`：
 
 ```sh
-dsh plugin --profile desktop add @deepseek-ai/dsh-subagent-codex@0.2.2-rc.5
+dsh plugin --profile desktop add @deepseek-ai/dsh-subagent-codex@0.3.0-rc.3
 ```
 
 Codex 侧仍使用我们的 `dsh` 协作插件和 MCP/CLI，无需另装一个同名官方插件。首次使用请按[集成指南](docs/OFFICIAL_CODEX_SUBAGENT.md)检查登录、模型与权限；[配置片段](templates/codex-subagent/cordis.patch.yml)只覆盖官方 provider，不重复注册工具。
@@ -523,7 +523,7 @@ node --test test/*.test.mjs            # 全部行为回归（CI 用的是这条
 
 - 路由级测试会断言 **worker 分支确实调用了 `startContinuable`**、**session 分支只调用 `prompt` 且不建 owner/子代理**——这类"参数遮蔽/串线"缺陷只有在这一层才抓得到（v0.1.2~0.1.4 的 `deliver` 遮蔽 bug 就是它抓回来的）。
 - `test/dsh-compat.test.mjs` 是宿主/边界守卫：DSH 升级时核对 `engines.dsh` 与 SDK 入口是否漂移；同时断言 bundle patch 不再内置 Codex 0.167 已移除的 `codex mcp-server`，而旧版模板仍保留该可选通道。
-- CI（`.github/workflows/publish.yml`）每次 tag 都跑：语法检查 → 单测（当前 **245 项**）→ 包契约 → 版本号三处一致 → tarball 清单 → 干净目录安装 + CLI/MCP 冒烟 → **9 工具**握手断言 → bridge 导出契约。**任何一步失败都不会发布**。
+- CI（`.github/workflows/publish.yml`）每次 tag 都跑：语法检查 → 单测（当前 **246 项**）→ 包契约 → 版本号三处一致 → tarball 清单 → 干净目录安装 + CLI/MCP 冒烟 → **9 工具**握手断言 → bridge 导出契约。**任何一步失败都不会发布**。
 - 发布：`package.json` / `.codex-plugin/plugin.json` / `mcp/dsh-mcp.mjs` 的 `SERVER_VERSION` 三处同步改版本 → commit → 打 tag `vX.Y.Z` → 推 tag，CI 自动带 provenance 发布。
 
 ## 项目来源与鸣谢

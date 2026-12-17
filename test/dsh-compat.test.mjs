@@ -122,7 +122,7 @@ test('宿主入口：本插件依赖的 SDK 入口仍存在（DSH 升级漂移�
     ['dsh/node_modules/@deepseek-ai/dsh-subagent/lib/index.js', ['startActivation', 'async prompt(', 'rootOf(', 'getProvider(', 'interrupt(targetSessionId'], '子代理创建/继续/归属入口'],
     ['dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js', ['listProviders', 'listModels', 'resolveModelInfo'], '模型目录 API'],
     ['dsh/node_modules/@deepseek-ai/dsh-api-session-controller/lib/index.js', ['saveSelection', 'hasPromptRequest'], 'prompt 去重 + 全局默认（知道它存在但绝不使用）'],
-    ['dsh/node_modules/@deepseek-ai/dsh-session/lib/index.js', ['snapshotEvents'], '会话事件读取面'],
+    ['dsh/node_modules/@deepseek-ai/dsh-session-store/lib/index.js', ['snapshotEvents'], '会话事件读取面（0.3.0 起 Session 在 session-store）'],
   ]
   const missing = []
   for (const [pointer, needles, label] of contracts) {

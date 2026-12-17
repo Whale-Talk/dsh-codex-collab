@@ -275,15 +275,22 @@ test('activation spec：0.2.0 旧宿主回退 startContinuable 时仍用嵌套 r
   assert.deepEqual(harness.starts[0].request.toolFilter, { deny: ['dsh_collab_send', 'dsh_collab_review'] })
 })
 
-test('原生工具门控：subagent 会话看不到 dsh_collab_*（替代已移除的 activation toolFilter）', async () => {
+test('原生工具门控：subagent 调用方在 execute 内被拒绝（替代已移除的 register {when}）', async () => {
   const harness = await makeHarness()
-  assert.equal(harness.tools.length >= 2, true, '应注册两个原生工具')
-  for (const options of harness.toolOptions) {
-    assert.equal(typeof options?.when, 'function', '每个原生工具都必须带 when 门控')
-    assert.equal(options.when({ agent: { session: { header: { origin: 'subagent' } } } }), false, 'subagent 会话必须不可见')
-    assert.equal(options.when({ agent: { session: { header: { origin: undefined } } } }), true, '普通会话可见')
-    assert.equal(options.when({}), true, '没有 agent 上下文时保持可见（Codex 侧 HTTP/MCP 不受影响）')
-  }
+  const send = harness.tools.find((t) => t.name === 'dsh_collab_send')
+  const review = harness.tools.find((t) => t.name === 'dsh_collab_review')
+  assert.ok(send !== undefined && review !== undefined, '应注册两个原生工具')
+  const subExec = { agent: { session: { header: { origin: 'subagent' } } } }
+  const blockedSend = await send.execute({ instruction: 'x', cwd: 'E:/tmp/sub', originThreadId: 'origin-x' }, subExec)
+  assert.equal(blockedSend.ok, false)
+  assert.equal(blockedSend.reason, 'subagent-forbidden')
+  const blockedReview = await review.execute({ cwd: 'E:/tmp/sub', originThreadId: 'origin-x' }, subExec)
+  assert.equal(blockedReview.ok, false)
+  assert.equal(blockedReview.reason, 'subagent-forbidden')
+  // 主会话仍可正常走 dryRun（只解析、不投递）
+  const allowed = await send.execute({ instruction: 'x', cwd: 'E:/tmp/main', dryRun: true }, { agent: { session: { header: {} } } })
+  assert.equal(allowed.ok, true)
+  assert.equal(allowed.dryRun, true)
 })
 
 test('provider 选择：DSH 0.2.2 的 spawn/fork 优先，外部 codex 永不选中', async () => {
@@ -302,6 +309,25 @@ test('provider 选择：DSH 0.2.2 的 spawn/fork 优先，外部 codex 永不选
 
   const task = harness.routes.get('/api/dsh-bridge/task')
   const res = await callJson(task, { instruction: 'provider 回归', cwd: 'E:/tmp/dsh-provider' })
+  assert.equal(res.statusCode, 202)
+  assert.equal(harness.starts.length, 1)
+  assert.equal(harness.starts[0].provider, 'spawn')
+})
+
+test('provider 选择：DSH 0.3.0 的 continuable:true 声明被识别（prepareContinuable 已移除）', async () => {
+  const harness = await makeHarness({
+    subagentProviders: {
+      spawn: { continuable: true },
+      fork: { continuable: true },
+      codex: { start() {} },
+    },
+  })
+  const debug = harness.routes.get('/api/dsh-bridge/debug')
+  const status = await callGet(debug, '/api/dsh-bridge/debug')
+  assert.equal(status.statusCode, 200)
+  assert.equal(status.body.provider, 'spawn', 'continuable:true 的本地 provider 必须被选中')
+  const task = harness.routes.get('/api/dsh-bridge/task')
+  const res = await callJson(task, { instruction: 'continuable 回归', cwd: 'E:/tmp/dsh-continuable' })
   assert.equal(res.statusCode, 202)
   assert.equal(harness.starts.length, 1)
   assert.equal(harness.starts[0].provider, 'spawn')

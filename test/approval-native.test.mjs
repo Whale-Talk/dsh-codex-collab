@@ -24,7 +24,7 @@ let hasAsar = false
 try { fs.accessSync(ASAR); hasAsar = true } catch (e) { hasAsar = false }
 const SKIP = hasAsar ? false : 'app.asar 不在本机（DSH_ASAR=' + ASAR + '）——没有真实 SDK 就诚实跳过，绝不以 mock 冒充 native 证据'
 
-const roots = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-user-approval', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-error', '@deepseek-ai/schemastery']
+const roots = ['@deepseek-ai/cordis', '@deepseek-ai/dsh-user-approval', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-session-data', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-error', '@deepseek-ai/schemastery']
 let nativePromise = null
 let outDir = null
 
@@ -87,7 +87,8 @@ async function loadNative() {
       const approvalMod = await import(pathToFileURL(path.join(nm, '@deepseek-ai/dsh-user-approval/lib/index.js')).href)
       const scopeMod = await import(pathToFileURL(path.join(nm, '@deepseek-ai/dsh-scope/lib/index.js')).href)
       const projectionMod = await import(pathToFileURL(path.join(nm, '@deepseek-ai/dsh-session-projection/lib/index.js')).href)
-      return { cordis, approvalMod, scopeMod, projectionMod, packages: seen.size, nm }
+      const sessionDataMod = await import(pathToFileURL(path.join(nm, '@deepseek-ai/dsh-session-data/lib/index.js')).href)
+      return { cordis, approvalMod, scopeMod, projectionMod, sessionDataMod, packages: seen.size, nm }
     } catch (e) {
       nativePromise = null
       throw e
@@ -126,9 +127,14 @@ const makeSession = (withOpenTurn = true) => {
   }
 }
 
-/** 建一个带真实 sessionProjections 的 ctx，并建好**已完成 Service.init** 的 ApprovalService（0.2.2 必需）。 */
-const makeApprovalContext = async (cordis, approvalMod, projectionMod, policy = 'ask') => {
+/** 建一个带真实 sessionProjections 的 ctx，并建好**已完成 Service.init** 的 ApprovalService（0.2.2 必需）。
+ *  DSH 0.3.0：SessionProjectionRegistry 注入 ctx.sessionData（没有 provider 不激活），
+ *  所以先挂真实 SessionDataService，再建投影注册表。 */
+const makeApprovalContext = async (cordis, approvalMod, projectionMod, sessionDataMod, policy = 'ask') => {
   const ctx = new cordis.Context()
+  const sessionData = new sessionDataMod.SessionDataService(ctx)
+  assert.equal(typeof ctx.sessionData?.register, 'function', '0.3.0 的 sessionProjections 需要 ctx.sessionData')
+  void sessionData
   const projections = new projectionMod.SessionProjectionRegistry(ctx)
   assert.equal(typeof ctx.sessionProjections?.register, 'function', 'sessionProjections 必须挂到 ctx（ApprovalService inject 它）')
   void projections
@@ -151,8 +157,8 @@ test('native: 真实 cordis waterfall——prepend 次序 / 不调 next 否决�
 })
 
 test('native: 真实 ApprovalService——放行链/单次 allowed-once/审计对同 id/下游独占', { skip: SKIP }, async () => {
-  const { cordis, approvalMod, projectionMod } = await loadNative()
-  const { ctx, approval } = await makeApprovalContext(cordis, approvalMod, projectionMod)
+  const { cordis, approvalMod, projectionMod, sessionDataMod } = await loadNative()
+  const { ctx, approval } = await makeApprovalContext(cordis, approvalMod, projectionMod, sessionDataMod)
   const session = makeSession(true)
   const agent = { session }
   const calls = []
@@ -171,7 +177,7 @@ test('native: 真实 ApprovalService——放行链/单次 allowed-once/审计�
   assert.equal(asked[0].data.callId, 'c-native')
 
   // 独占：我们的答复者不调 next（等价于谓词成立、直接决定）→ 下游不被调用
-  const second = await makeApprovalContext(cordis, approvalMod, projectionMod)
+  const second = await makeApprovalContext(cordis, approvalMod, projectionMod, sessionDataMod)
   const calls2 = []
   second.ctx.on('approval/request', async () => { calls2.push('ours'); return 'allowed-once' }, { prepend: true })
   second.ctx.on('approval/request', async () => { calls2.push('human'); return 'rejected' })
@@ -181,8 +187,8 @@ test('native: 真实 ApprovalService——放行链/单次 allowed-once/审计�
 })
 
 test('native: 真实 ApprovalService——never 先拒(零 answerer)/无 open turn throw/signal→cancelled/非法与抛错归一 unavailable', { skip: SKIP }, async () => {
-  const { cordis, approvalMod, projectionMod } = await loadNative()
-  const { ctx, approval } = await makeApprovalContext(cordis, approvalMod, projectionMod)
+  const { cordis, approvalMod, projectionMod, sessionDataMod } = await loadNative()
+  const { ctx, approval } = await makeApprovalContext(cordis, approvalMod, projectionMod, sessionDataMod)
   const calls = []
   ctx.on('approval/request', async (req, next) => { calls.push('asked:' + req.callId); return next() }, { prepend: true })
   ctx.on('approval/request', async (req, next) => {

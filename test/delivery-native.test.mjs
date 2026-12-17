@@ -24,7 +24,7 @@ let hasAsar = false
 try { fs.accessSync(ASAR); hasAsar = true } catch (e) { hasAsar = false }
 const SKIP = hasAsar ? false : 'app.asar 不在本机（DSH_ASAR=' + ASAR + '）——没有真实 SDK 就诚实跳过，绝不以 mock 冒充 native 证据'
 
-const roots = ['@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/cordis', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-llm', '@deepseek-ai/schemastery']
+const roots = ['@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-agent', '@deepseek-ai/dsh-session-projection', '@deepseek-ai/dsh-session-data', '@deepseek-ai/cordis', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-scope', '@deepseek-ai/dsh-llm', '@deepseek-ai/schemastery']
 let outDir = null
 let loaded = null
 
@@ -107,7 +107,8 @@ async function loadNative() {
     const cordis = await import(pathToFileURL(path.join(nm, '@deepseek-ai/cordis/lib/index.js')).href)
     const agentMod = await import(pathToFileURL(path.join(nm, '@deepseek-ai/dsh-agent/lib/index.js')).href)
     const projectionMod = await import(pathToFileURL(path.join(nm, '@deepseek-ai/dsh-session-projection/lib/index.js')).href)
-    loaded = { loopMod, loopText: fs.readFileSync(loopPath, 'utf8'), cordis, agentMod, projectionMod, packages: seen.size }
+    const sessionDataMod = await import(pathToFileURL(path.join(nm, '@deepseek-ai/dsh-session-data/lib/index.js')).href)
+    loaded = { loopMod, loopText: fs.readFileSync(loopPath, 'utf8'), cordis, agentMod, projectionMod, sessionDataMod, packages: seen.size }
     return loaded
   } catch (e) {
     loaded = null
@@ -149,8 +150,12 @@ const makeProjectionSession = () => {
 }
 
 test('native: 真实 turnBoundary 投影——回合/步进边界物化（队列消费时机依赖它）', { skip: SKIP }, async () => {
-  const { cordis, agentMod, projectionMod } = await loadNative()
+  const { cordis, agentMod, projectionMod, sessionDataMod } = await loadNative()
   const ctx = new cordis.Context()
+  // DSH 0.3.0：SessionProjectionRegistry 注入 ctx.sessionData，没有 provider 不激活
+  const sessionData = new sessionDataMod.SessionDataService(ctx)
+  assert.equal(typeof ctx.sessionData?.register, 'function', '0.3.0 的 sessionProjections 需要 ctx.sessionData')
+  void sessionData
   const projections = new projectionMod.SessionProjectionRegistry(ctx)
   assert.equal(typeof projections.register, 'function', '0.2.2 的真实投影注册服务必须可用')
   const agents = new agentMod.AgentRegistry(ctx)
@@ -193,10 +198,11 @@ test('native: 真实源码契约——steer/followup/claim/send/dedupe/admission
   assert.match(flat, /const wakingAfterAbort = wakeup && this\.phase\.kind !== "idle" && this\.phase\.abort\.signal\.aborted;/, '必须存在 wakingAfterAbort 判定')
   assert.match(flat, /const resolvedTarget = wakingAfterAbort \? "next-turn" : target;/, 'abort 后 steer 会被官方改道 next-turn（桥接必须如实报告偏离）')
   // claim：全部 next-step + 仅一条 next-turn
-  assert.match(flat, /claim\(target, turn\) \{ const claimed = this\.mutate\("next-step", 0, this\.nextStep\.length, \[\], false\); if \(target === "next-turn"\) claimed\.push\(\.\.\.this\.mutate\("next-turn", 0, 1, \[\], false\)\);/, 'claim 取全部 next-step 且最多一条 next-turn')
+  // 0.3.0 起 claim 带 claimDiscarded 复位与逐条 agent/inbox/claimed 发出；仍取全部 next-step 且最多一条 next-turn
+  assert.match(flat, /claim\(target, turn\) \{ this\.claimDiscarded = false; const claimed = this\.mutate\("next-step", 0, this\.nextStep\.length, \[\], false\); if \(target === "next-turn"\) claimed\.push\(\.\.\.this\.mutate\("next-turn", 0, 1, \[\], false\)\);/, 'claim 取全部 next-step 且最多一条 next-turn')
   // 步进边界消费 + 取消清空
   assert.match(flat, /if \(turnEnds && this\.inbox\.nextStep\.length === 0\) break;/, '回合结束条件：next-step 为空')
-  assert.match(flat, /clear\(\) \{ this\.splice\("next-step", 0, this\.nextStep\.length, \[\]\); this\.splice\("next-turn", 0, this\.nextTurn\.length, \[\]\); \}/, 'clear 会清空两列表（所以不能用 session cancel 清队列）')
+  assert.match(flat, /clear\(\) \{ this\.claimDiscarded = true; this\.splice\("next-step", 0, this\.nextStep\.length, \[\]\); this\.splice\("next-turn", 0, this\.nextTurn\.length, \[\]\); \}/, 'clear 会清空两列表（所以不能用 session cancel 清队列）')
 })
 
 test('native: 真实源码契约——sessionController.prompt 的 rpcId/幂等/模式分派/异步 admission', { skip: SKIP }, async () => {
