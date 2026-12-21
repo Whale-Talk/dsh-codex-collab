@@ -29,6 +29,8 @@ DSH 于 2026-11-04 升级到 **0.2.2-rc.1**（`dsh-app-boot`/`dsh-agent-loop`/`d
 
 **0.3.0-rc.4（0.1.16 追记）**：升级指南索引里没有 `v0.3.0-rc.3` 条目（rc.3→rc.4 无登记的破坏性变更），对照 rc.2 及更早已处理条目均不涉及本插件；未新增代码改动。`engines.dsh` 收紧为 `>=0.3.0-rc.4 <0.4.0`。248 项测试通过（含真实 rc.4 SDK 上的 compat / approval-native / delivery-native）；desktop 0.3.0-rc.4 重启后 `include:dsh-bridge` fiberPhase `active`，`dsh_collab_send` dryRun 成功。Codex CLI 0.179.0 的 `codex plugin` / `codex mcp` 命令面不变。
 
+**0.3.0-rc.4 鉴权与选模时序（0.1.17 追记）**：DSH 0.3.0-rc.4 路由默认要求 Desktop Peer，`harness/bridge-auth.mjs` 为每条 `/api/dsh-bridge/*` 注册 `auth` 选择器（无桥接头 → `required` 走原 Desktop Peer；回环 + 正确本机凭据 → `anonymous`；其余 `deny`）。本机凭据按监听协议/地址/端口生成并随启动轮换（`~/.dsh-codex-bridge/...`），CLI/MCP 自动读取；审批的 `X-Dsh-Control` 仍独立。选模：新建 worker/reviewer 的完整 `provider+model` 通过 activation `agentOptions` 在准备步骤前传入；复用子代理只在 `agent/inbox/claimed` 归属校验通过后同步 `agent.model.select()`。**未实测**：同 turn/step 模型故障切换、给已有会话强制换模型。测试 253 项。
+
 ## 1. 目录与能力 API（真实存在，非镜像）
 
 | 事实 | 本插件复核位置 | 对实现的意义 |

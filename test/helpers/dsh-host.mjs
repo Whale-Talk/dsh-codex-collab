@@ -50,6 +50,7 @@ const loadBridge = async () => {
   bridgePromise = (async () => {
     const fixtureRoot = await makeTmp('dsh-r1-fixture-')
     await cp(path.join(repoRoot, 'harness'), path.join(fixtureRoot, 'harness'), { recursive: true })
+    await cp(path.join(repoRoot, 'codex-plugin'), path.join(fixtureRoot, 'codex-plugin'), { recursive: true })
     const stubRoot = path.join(fixtureRoot, 'node_modules', '@deepseek-ai', 'dsh-tools')
     await mkdir(stubRoot, { recursive: true })
     await writeFile(path.join(stubRoot, 'package.json'), JSON.stringify({ type: 'module', main: './index.js', exports: './index.js' }), 'utf8')
@@ -98,6 +99,7 @@ export const listenOnUsablePort = async (server) => {
 export const startGateway = async (options) => {
   const { apply } = await loadBridge()
   const handlers = new Map()
+  const authPolicies = new Map()
   // kind:'prefix' 路由（与真实 webServer 同款语义：先精确命中，再按注册序前缀命中；
   // 真实生产里 bridge 的 /api/dsh-bridge/* 精确路由也必须能盖过 client-connection 的 /api 前缀）。
   const prefixRoutes = []
@@ -145,6 +147,14 @@ export const startGateway = async (options) => {
       handler = prefix === undefined ? undefined : prefix.handler
     }
     if (handler === undefined) { res.writeHead(404); res.end('not found'); return }
+    if (options.desktopAuth) {
+      const policy = authPolicies.get(handler)?.(req) ?? 'required'
+      if (policy !== 'anonymous') {
+        res.writeHead(policy === 'deny' ? 403 : 401)
+        res.end(policy === 'deny' ? 'forbidden' : 'unauthorized')
+        return
+      }
+    }
     Promise.resolve()
       .then(() => handler(req, res))
       .catch((e) => {
@@ -158,7 +168,9 @@ export const startGateway = async (options) => {
 
   const ctx = {
     webServer: {
+      ...(options.desktopAuth ? { port, getOrigin: () => 'http://127.0.0.1:' + port } : {}),
       register(route) {
+        authPolicies.set(route.handler, route.auth)
         if (route.kind === 'prefix') {
           prefixRoutes.push(route)
           return () => {
@@ -169,7 +181,10 @@ export const startGateway = async (options) => {
         handlers.set(route.path, route.handler)
         return () => handlers.delete(route.path)
       },
-      registerUpgrade() { return () => {} },
+      registerUpgrade(route) {
+        authPolicies.set(route.handler, route.auth)
+        return () => authPolicies.delete(route.handler)
+      },
     },
     agents: {
       list() { return [{ options: { provider: 'fake-provider', model: 'fake-model' } }] },
@@ -235,6 +250,7 @@ export const startGateway = async (options) => {
     url: 'http://127.0.0.1:' + port,
     port,
     assocRoot: options.assocRoot,
+    authPolicies,
     starts,
     prompts,
     owners,

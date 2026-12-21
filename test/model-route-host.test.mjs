@@ -222,7 +222,10 @@ test('B/D 反例回归：worker 首请求按 childId + **expectedOwner 官方 ro
   // ① rootOf 指向另一个 root → 不得接管
   await routing.planRoute({ taskId: 'rc5-wrong-owner', policy: { mode: 'auto' }, kind: 'worker', originThreadId: 'o', childId: 'rc5-child-wrong', expectedOwner: 'parent-A' })
   const wrong = agentFor('rc5-child-wrong', 'parent-B')
+  const selections = []
+  wrong.model = { current: baseConfig, select: pair => selections.push(pair) }
   routing.onClaimed({ agent: wrong, turn: 1, message: { source: { kind: 'user' } } })
+  assert.deepEqual(selections, [])
   const untouched = await routing.onRequest({ agent: wrong, turn: 1, step: 1 }, async () => ({ provider: 'backup-offline', model: 'backup' }))
   assert.equal(untouched.provider, 'backup-offline', 'rootOf 不是 expectedOwner 时必须 fail-closed')
   assert.equal(audit.some((e) => e.kind === 'unbound' && e.reason === 'worker-owner-mismatch'), true)
@@ -237,7 +240,9 @@ test('B/D 反例回归：worker 首请求按 childId + **expectedOwner 官方 ro
   // ③ rootOf === expectedOwner → 绑定成功
   await routing.planRoute({ taskId: 'rc5-worker', policy: { mode: 'auto' }, kind: 'worker', originThreadId: 'o', childId: 'rc5-child-ok', expectedOwner: 'parent-A' })
   const ok = agentFor('rc5-child-ok', 'parent-A')
+  ok.model = { current: baseConfig, select: pair => selections.push(pair) }
   routing.onClaimed({ agent: ok, turn: 1, message: { source: { kind: 'user' } } })
+  assert.deepEqual(selections, [{ provider: 'deepseek-offline', model: 'primary' }], 'step 准备前必须已同步选择模型')
   const bound = await routing.onRequest({ agent: ok, turn: 1, step: 1 }, async () => ({ provider: 'backup-offline', model: 'backup' }))
   assert.equal(bound.provider, 'deepseek-offline', 'rootOf 归属正确时 worker 首请求必须真正用所选 pair')
   assert.equal(audit.some((e) => e.kind === 'first-request-bound' && e.via === 'worker-childId+owner'), true)

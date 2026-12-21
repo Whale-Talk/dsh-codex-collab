@@ -397,6 +397,17 @@ export const createModelRouting = (options = {}) => {
       emit({ kind: 'unbound', taskId: plan.taskId, reason, ...details })
       return false   // 不消耗 plan：真正的预期 child 之后仍能认领
     }
+    // Continuations have no activation options. DSH takes its model snapshot
+    // immediately after claim, so select synchronously, only for a verified
+    // bridge-owned child. Never write the user's session or global defaults.
+    if (plan.execution === 'worker' && plan.selection?.ok === true &&
+        typeof agent.model?.current === 'function' && typeof agent.model?.select === 'function') {
+      const current = agent.model.current()
+      const { provider, model } = plan.selection.pair
+      if (current?.provider !== provider || current?.model !== model) {
+        agent.model.select({ provider, model })
+      }
+    }
     const routeSession = plan.selection !== null && plan.selection.ok === true
       ? createRouteSession({
           initial: { provider: plan.selection.pair.provider, model: plan.selection.pair.model },

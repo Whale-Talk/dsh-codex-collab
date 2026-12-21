@@ -4,14 +4,14 @@
 //   stdio（默认）：每行一个 JSON-RPC 2.0 消息，供 Codex 等本地 MCP 客户端使用。
 //   --http [host:port]：Streamable HTTP（POST /mcp，JSON 请求/响应），供隧道
 //      客户端（Secure MCP Tunnel / cloudflared）桥接给 ChatGPT 等远程产品。
-const GATEWAY = process.env.DSH_BRIDGE_URL || 'http://127.0.0.1:3080'
+import { GATEWAY, gatewayFetch } from '../codex-plugin/plugins/dsh/skills/dsh-collab/scripts/gateway.mjs'
 const SERVER_NAME = 'dsh-bridge'
-const SERVER_VERSION = '0.1.16'
+const SERVER_VERSION = '0.1.17'
 const PROTOCOL_VERSION = '2024-11-05'
 
 // 审批控制凭据：只在本进程内读 key 文件，把**私有 raw key** 作为认证头 `X-Dsh-Control` 发出；
 // raw key 不出现在工具参数、工具结果、日志或审计里（服务端只存域分离单向摘要）。
-import { controlHeaderValue } from '../harness/codex-approvals.mjs'
+import { controlHeaderValue } from '../codex-plugin/plugins/dsh/skills/dsh-collab/scripts/credentials.mjs'
 
 const log = (...args) => console.error('[dsh-mcp]', ...args)
 
@@ -234,13 +234,14 @@ const isValidOrigin = (value) => typeof value === 'string'
  */
 async function originBindingSupported() {
   try {
-    const res = await fetch(GATEWAY + '/api/dsh-bridge/status')
+    const res = await gatewayFetch(GATEWAY + '/api/dsh-bridge/status')
     const body = await res.json()
     return body !== null && typeof body === 'object'
       && body.capabilities !== null && typeof body.capabilities === 'object'
       && body.capabilities.originBinding !== null && typeof body.capabilities.originBinding === 'object'
       && body.capabilities.originBinding.supported === true
   } catch (e) {
+    if (e.code === 'gateway-auth-failed') throw e
     return false
   }
 }
@@ -296,7 +297,7 @@ function readOrigin(args) {
 }
 
 async function callGateway(method, body, extraHeaders) {
-  const res = await fetch(GATEWAY + method, {
+  const res = await gatewayFetch(GATEWAY + method, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(extraHeaders || {}) },
     body: JSON.stringify(body || {}),
@@ -306,7 +307,7 @@ async function callGateway(method, body, extraHeaders) {
 
 /** 审批类只读 GET（带控制凭据头；无头则 401——网关侧同样 fail-closed）。 */
 async function callGatewayGet(method, headers) {
-  const res = await fetch(GATEWAY + method, { headers: headers || {} })
+  const res = await gatewayFetch(GATEWAY + method, { headers: headers || {} })
   try {
     return await res.json()
   } catch (e) {
@@ -325,7 +326,7 @@ async function approvalsPreflight(args, origin) {
   }
   if (approvalsHeaders() === null) return { ...APPROVAL_NO_KEY }
   try {
-    const res = await fetch(GATEWAY + '/api/dsh-bridge/status')
+    const res = await gatewayFetch(GATEWAY + '/api/dsh-bridge/status')
     const body = await res.json()
     const approvals = body !== null && typeof body === 'object' && body.capabilities !== null && typeof body.capabilities === 'object'
       ? body.capabilities.approvals : undefined
@@ -347,7 +348,7 @@ async function approvalsPreflight(args, origin) {
  */
 async function modelRoutingSupported() {
   try {
-    const res = await fetch(GATEWAY + '/api/dsh-bridge/status')
+    const res = await gatewayFetch(GATEWAY + '/api/dsh-bridge/status')
     const body = await res.json()
     const routing = body !== null && typeof body === 'object' && body.capabilities !== null && typeof body.capabilities === 'object'
       ? body.capabilities.modelRouting : undefined
@@ -366,7 +367,7 @@ async function modelRoutingSupported() {
  */
 async function deliverySupported() {
   try {
-    const res = await fetch(GATEWAY + '/api/dsh-bridge/status')
+    const res = await gatewayFetch(GATEWAY + '/api/dsh-bridge/status')
     const body = await res.json()
     const delivery = body !== null && typeof body === 'object' && body.capabilities !== null && typeof body.capabilities === 'object'
       ? body.capabilities.delivery : undefined
@@ -433,7 +434,7 @@ async function waitTask(taskId, timeoutSec, originThreadId, grantId, extendSec, 
   for (;;) {
     await sleep(pollMs)
     if (Date.now() >= deadline) break
-    const res = await fetch(GATEWAY + '/api/dsh-bridge/status?taskId=' + encodeURIComponent(taskId) + suffix)
+    const res = await gatewayFetch(GATEWAY + '/api/dsh-bridge/status?taskId=' + encodeURIComponent(taskId) + suffix)
     const status = await res.json()
     // 后续每次轮询都必须核对来源回显（修正 G2）：缺失/错源 → 未确认、压掉 result、绝不重发。
     if (typeof originThreadId === 'string' && originThreadId !== '') {
@@ -501,7 +502,7 @@ async function handleToolCall(name, args) {
     const cap = await modelRoutingSupported()
     if (cap.ok !== true) return cap
     try {
-      const res = await fetch(GATEWAY + '/api/dsh-bridge/models' + (args.force === true ? '?force=true' : ''))
+      const res = await gatewayFetch(GATEWAY + '/api/dsh-bridge/models' + (args.force === true ? '?force=true' : ''))
       // 先拒绝非 2xx：返回 500 JSON 时不能把错误体当目录（否则会合成 ok:true）。
       if (res.status < 200 || res.status >= 300) return { ok: false, phase: 'rejected', reason: 'model-catalog-http-' + res.status, error: 'gateway returned HTTP ' + res.status + ' for /models (nothing was changed)' }
       const payload = await res.json()
@@ -627,7 +628,7 @@ async function handleToolCall(name, args) {
     if (typeof args.taskId === 'string' && args.taskId !== '') params.push('taskId=' + encodeURIComponent(args.taskId))
     if (origin.originThreadId !== undefined) params.push('originThreadId=' + encodeURIComponent(origin.originThreadId))
     if (params.length === 0) return { ok: false, error: 'taskId or originThreadId is required' }
-    const res = await fetch(GATEWAY + '/api/dsh-bridge/status?' + params.join('&'))
+    const res = await gatewayFetch(GATEWAY + '/api/dsh-bridge/status?' + params.join('&'))
     const payload = await res.json()
     // 精确取值必须由网关**确认来源**：没有匹配的 originThreadId 就不算精确恢复（也绝不透出 result）。
     if (origin.originThreadId !== undefined
@@ -808,6 +809,7 @@ async function handleMessage(msg) {
       const value = await handleToolCall(name, args)
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] } }
     } catch (e) {
+      if (e.code === 'gateway-auth-failed') return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: false, reason: e.code, error: e.message }) }], isError: true } }
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'error: ' + (e && e.message || e) }], isError: true } }
     }
   }
@@ -839,7 +841,10 @@ function runStdio() {
   })
   process.stdin.on('end', () => {
     log('stdio closed')
-    setTimeout(() => process.exit(0), 200)
+    // A pipe can reach EOF while a local preflight/dispatch is still pending.
+    // Allow short requests to finish, without keeping a disconnected client
+    // alive to renew a long-running task's approval lease indefinitely.
+    setTimeout(() => process.exit(0), 5000).unref()
   })
   log('stdio MCP ready, gateway=' + GATEWAY)
 }

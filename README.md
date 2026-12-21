@@ -8,7 +8,7 @@
 
 [安装与下载](#安装) · [升级方法](#升级到新版本) · [官方 Codex 子代理（可选）](docs/OFFICIAL_CODEX_SUBAGENT.md) · [使用示例](#使用) · [npm 包](https://www.npmjs.com/package/@whaletalk/dsh-codex-collab) · [GitHub 源码](https://github.com/Whale-Talk/dsh-codex-collab)
 
-> **版本说明**：0.1.16 适配 DSH **0.3.0-rc.4**（`engines.dsh: >=0.3.0-rc.4 <0.4.0`；rc.3→rc.4 升级指南无新增条目，248 项测试 + 真机加载/dryRun 验证通过）与 Codex CLI 0.179.0（`codex plugin` / `codex mcp` 命令面不变）。0.1.15 增加插件商店可发现性元数据（`index.json` 插件索引、locale/icon、扩充 keywords）。0.1.14 适配 DSH **0.3.0-rc.3**（`engines.dsh: >=0.3.0-rc.3 <0.4.0`；本地 subagent provider 改为 `continuable: true` 声明、`ctx.tools.register(def, { when })` 移除后改用 `execute(args, exec)` 的 subagent 调用方拒绝 + 子作用域 `ctx.tools.restrict`、`SessionProjectionRegistry` 注入 `ctx.sessionData`、Session 类移到 `dsh-session-store`）。Codex CLI 0.177.4 的 `codex plugin` / `codex mcp` 命令面不变，插件清单仍兼容。升级时同时更新 DSH 网关和 Codex 侧插件/MCP/CLI，并重启 DSH 使新模块生效。
+> **版本说明**：0.1.17 修复 DSH 0.3.0-rc.4 默认 Desktop Peer 鉴权下的本机网关认证（按监听地址/协议/端口生成、随启动轮换、仅回环可用的本机凭据；CLI/MCP 自动读取；保留原 Desktop Peer 与独立 X-Dsh-Control 审批），并修复 worker/reviewer 在准备步骤前传递完整 provider/model、复用子代理的归属校验后选模、MCP 管道早关；测试 253 项。**未实测**同一步模型故障切换与已有会话强制换模型。0.1.16 适配 DSH **0.3.0-rc.4**（`engines.dsh: >=0.3.0-rc.4 <0.4.0`；rc.3→rc.4 升级指南无新增条目，248 项测试 + 真机加载/dryRun 验证通过）与 Codex CLI 0.179.0（`codex plugin` / `codex mcp` 命令面不变）。0.1.15 增加插件商店可发现性元数据（`index.json` 插件索引、locale/icon、扩充 keywords）。0.1.14 适配 DSH **0.3.0-rc.3**（`engines.dsh: >=0.3.0-rc.3 <0.4.0`；本地 subagent provider 改为 `continuable: true` 声明、`ctx.tools.register(def, { when })` 移除后改用 `execute(args, exec)` 的 subagent 调用方拒绝 + 子作用域 `ctx.tools.restrict`、`SessionProjectionRegistry` 注入 `ctx.sessionData`、Session 类移到 `dsh-session-store`）。Codex CLI 0.177.4 的 `codex plugin` / `codex mcp` 命令面不变，插件清单仍兼容。升级时同时更新 DSH 网关和 Codex 侧插件/MCP/CLI，并重启 DSH 使新模块生效。
 
 **Codex 主导，DeepSeek 执行，Codex 验收。** 一个插件体系，让 ChatGPT（Codex）像项目经理一样把编码任务派给本机 DeepSeek Harness 的编码子代理，实时回传结果，读文件验收，并由独立评审员实际跑通构建/测试后出具评审报告。
 
@@ -131,15 +131,17 @@ codex mcp add dsh --env DSH_BRIDGE_URL=http://127.0.0.1:3080 -- dsh-mcp
     port: 3080
 ```
 
-然后重启 DSH。独立 `dsh web` 部署直接用 `dsh --profile web --port 3080`（不传时默认也是 3080）。验证：
+然后重启 DSH。独立 `dsh web` 部署直接用 `dsh --profile web --port 3080`（不传时默认也是 3080）。验证（CLI 会自动读取本机凭据）：
 
 ```sh
-curl http://127.0.0.1:3080/api/dsh-bridge/status
+dsh-task --models        # 能列出模型目录，说明网关、凭据与模型路由都可用
 ```
 
+> **不要用裸 `curl` 做健康检查**：DSH 0.3.0-rc.4 起 `/api/dsh-bridge/*` 默认要求 Desktop Peer 鉴权，裸 `curl http://127.0.0.1:3080/api/dsh-bridge/status` 返回 **401 是预期的**，不代表插件没装（详见下文「本机网关鉴权」）。
+>
 > 换端口时同步改 Codex 侧：`codex mcp remove dsh && codex mcp add dsh --env DSH_BRIDGE_URL=http://127.0.0.1:<port> -- dsh-mcp`（或直接改 `~/.codex/config.toml` 的 `[mcp_servers.dsh.env]`）。
 
-装完**必须重启 profile 进程**——`dsh plugin add` 改的是 bundles 列表与 node_modules，HMR 不监控这两处；**替换包内容也不会热重载**（ESM 缓存），只有重启进程才加载新版本。Codex 侧装完插件/MCP 后重开 Codex 会话。
+装完**必须重启 profile 进程**——`dsh plugin add` 改的是 bundles 列表与 node_modules，HMR 不监控这两处；**替换包内容也不会热重载**（ESM 缓存），只有重启进程才加载新版本。**升级要 DSH 侧与 Codex 侧两端同版本**：重启 DSH 后，还要**刷新 Codex 的 MCP 进程**（重开 Codex 会话）——Codex 的 MCP 子进程建立会话时启动，不会自动随 npm 包更新。
 
 ### 升级到新版本
 
@@ -148,14 +150,25 @@ curl http://127.0.0.1:3080/api/dsh-bridge/status
 dsh plugin --profile desktop add @whaletalk/dsh-codex-collab@X.Y.Z
 npm install -g @whaletalk/dsh-codex-collab@X.Y.Z
 codex plugin add dsh@dsh-local     # 刷新 Codex 插件缓存到新版本（本地 marketplace）
-# 保存当前工作后，重启 DSH profile；Codex 重开会话即可。
+# 保存当前工作后，重启 DSH profile（加载新插件）；再重开 Codex 会话，刷新它的 MCP 进程。
 # MCP 地址因固定端口 3080 不变，不需要重新配置。
 ```
 
-- **不要用"卸载 → 重装"**：卸载会把这个包从 `dsh.profile.bundles` 移除；重装后若没被重新选中，插件根本不会挂载（表现：所有 `/api/dsh-bridge/*` 都落到网关鉴权层返回 **401**）。真遇到了就在客户端插件页把它的开关打开。
+- **不要用"卸载 → 重装"**：卸载会把这个包从 `dsh.profile.bundles` 移除；重装后若没被重新选中，插件根本不会挂载（表现：`dsh-task --models` 报 `gateway-auth-failed` / HTTP 401）。真遇到了就在客户端插件页把它的开关打开。注意：正常挂载时**裸 curl 也会 401**（见下），所以要按 `dsh-task --models` 或插件页状态判断，别只看 401。
 - **刚发布的版本约 24 小时内装不上**：profile 的 pnpm 带 `minimumReleaseAge` 供应链冷却（`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`）。管理器会把它写进 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 才放行；手工安装可临时加 `--config.minimumReleaseAge=0`。
 
 > 本包只提供 bundle patch，不含 profile 之外的强依赖：`@deepseek-ai/dsh-tools` 是 optional peer，由 DSH 安装树在运行时提供。因此 `npm install` 不会去 registry 拉它，也不会因它缺失而报错。
+
+### 本机网关鉴权（DSH 0.3.0-rc.4 起 / 0.1.17 起）
+
+DSH 0.3.0-rc.4 起 `/api/dsh-bridge/*` 路由**默认要求 Desktop Peer 鉴权**。本插件不关闭、不绕过它：
+
+- 网关为每条路由注册 `auth` 选择器：**没有桥接凭据头的请求仍交给 DSH Desktop 的原 Peer 登录**（浏览器/桌面客户端照常）；只有带正确凭据、且来自回环地址的请求才会被该路由放行。
+- **本机凭据**由网关启动时按监听协议、地址、端口生成（随机 64-hex），写入 `~/.dsh-codex-bridge/<http|https>-<v4|v6>-<端口>.key`（Windows：`%USERPROFILE%\.dsh-codex-bridge\`，如 `http-v4-3080.key`）。它**只认回环地址**、且协议与端口必须完全匹配；每次启动自动生成新 key，旧 key 立即失效；插件卸载时删除。
+- `dsh-task` / `dsh-review` 等 CLI 与 `mcp/dsh-mcp.mjs` **自动读取**该凭据并附加 `x-dsh-bridge` 头；只对 `http(s)://127.0.0.1:<port>` 或 `http://[::1]:<port>` 的 `/api/dsh-bridge/*` 发送。`DSH_BRIDGE_URL` 不接受非回环地址或带用户名的地址，也不会把凭据发往其它路径。
+- **审批仍是独立凭据**：审批委托用 `X-Dsh-Control`（`~/.dsh-codex-approval/control.key`，可用 `DSH_APPROVAL_CONTROL_KEY_PATH` 覆盖）。网桥凭据不能批准任务，审批接口仍要求控制 key。
+- **裸 curl 返回 401 是预期的**。健康检查请用会带凭据的 CLI：`dsh-task --models`（或 MCP 的 `dsh_models`）。
+- 升级时两端同版本：DSH profile 装新版 → 重启 DSH（自动轮换本机凭据）→ 全局 npm/Codex 插件更新 → **重开 Codex 会话刷新 MCP 进程**（旧 MCP 进程不会自动加载新版本/新凭据）。
 
 ### 在 DSH 插件「发现」中找到本插件
 
@@ -174,7 +187,7 @@ codex plugin add dsh@dsh-local     # 刷新 Codex 插件缓存到新版本（本
 
 ### 1. DeepSeek Harness 网关（必需，后端）
 
-把 **`harness/` 整个目录**复制到你的 dsh profile 目录（例如 `$DSH_HOME/profiles/web/` 下的 `harness/`），并在该目录的 `cordis.patch.yml` 中追加：
+把 **`harness/` 与 `codex-plugin/` 两个目录按原相对结构**一起复制到你的 dsh profile 目录（例如 `$DSH_HOME/profiles/web/` 下同时有 `harness/` 和 `codex-plugin/`），并在该目录的 `cordis.patch.yml` 中追加：
 
 ```yaml
 - insert:
@@ -182,19 +195,21 @@ codex plugin add dsh@dsh-local     # 刷新 Codex 插件缓存到新版本（本
       name: './harness/dsh-bridge.mjs'
 ```
 
-> 网关依赖同目录下的会话关联、审批和锁模块。**复制整个 `harness/` 目录并保留结构**，不要只挑 `dsh-bridge.mjs` 和 `session-target.mjs`。
+> 网关依赖同目录下的会话关联、审批和锁模块，并通过相对路径导入 `../codex-plugin/plugins/dsh/skills/dsh-collab/scripts/credentials.mjs`。**复制整个 `harness/` 与 `codex-plugin/` 并保留相对结构**，不要只挑 `dsh-bridge.mjs` 和 `session-target.mjs`。
 
-重启 harness。默认共享工作目录为 `D:\Harness`，可用环境变量 `DSH_BRIDGE_WORKSPACE` 覆盖。验证：
+重启 harness。默认共享工作目录为 `D:\Harness`，可用环境变量 `DSH_BRIDGE_WORKSPACE` 覆盖。验证（装好 MCP/CLI 之后）：
 
+```sh
+dsh-task --models
 ```
-GET http://127.0.0.1:3080/api/dsh-bridge/status
-```
+
+> 裸 `curl` / 未登录浏览器访问 `/api/dsh-bridge/status` 返回 **401 是预期的**（DSH 0.3.0-rc.4 默认要求 Desktop Peer，本机凭据由 CLI/MCP 自动附带）。
 
 > 手工方式必须用相对路径（文件就在 profile 目录里）；npm 方式则用包子路径 `@whaletalk/dsh-codex-collab/bridge`，两者不要混用。
 
 ### 2. Codex 侧（二选一或都用）
 
-**A. MCP 工具**：保留完整源码目录（包括 `mcp/` 和 `harness/`），用 0.167 的 CLI 直接注册（等价于写 `~/.codex/config.toml`；不要只拷 `dsh-mcp.mjs`，它会导入 `../harness/codex-approvals.mjs`）：
+**A. MCP 工具**：保留完整源码目录（至少 `mcp/`、`harness/`、`codex-plugin/` 保持原相对结构），用 Codex CLI 直接注册（等价于写 `~/.codex/config.toml`）。`dsh-mcp.mjs` 现在导入 `../codex-plugin/plugins/dsh/skills/dsh-collab/scripts/{gateway,credentials}.mjs`，不要只拷 `dsh-mcp.mjs`：
 
 ```sh
 codex mcp add dsh --env DSH_BRIDGE_URL=http://127.0.0.1:3080 -- node "<项目绝对路径>/mcp/dsh-mcp.mjs"
@@ -222,6 +237,8 @@ codex plugin add dsh@dsh-local
 `codex plugin list` 应显示 `dsh@dsh-local  installed, enabled  <版本>`。旧版 Codex（<0.167）仍可按 `~/.agents/plugins/marketplace.json` 的本地市场清单方式手工登记。
 
 > ⚠️ 旧版 Codex Desktop 在 Windows 上存在插件技能不注入会话的 bug（[openai/codex#26037](https://github.com/openai/codex/issues/26037)、[#22078](https://github.com/openai/codex/issues/22078)）。0.167 实测本地 marketplace 已可安装并识别 `skills/`；技能仍不生效时**以 MCP 方式为准**。
+
+> 0.1.17 起 `codex-plugin/plugins/dsh/skills/dsh-collab/scripts/` 里的 `gateway.mjs` 与 `credentials.mjs` 自包含（不再导入仓库 `harness/`），Codex 插件缓存可以独立复制运行；手工部署仍要**保留同一个 `codex-plugin` 插件目录内部的相对路径**，不要只挑单个脚本。
 
 ### 3. ChatGPT 普通聊天区（可选，受账户限制）
 
@@ -466,12 +483,13 @@ dsh-task --status <taskId> --origin <id> --grant <grantId> --status-wait
 ```
 
 - **MCP**：`dsh_task { delegate: true, authorization }`、`dsh_approvals { originThreadId, taskId }`、`dsh_approval_decide { originThreadId, taskId, approvalKey, grantId, fingerprint, decision }`、`dsh_task_status { wait: true, grantId }`、`dsh_models { force? }`（工具集 6 → 9：旧 6 个原样保留 + 审批 2 个 + 模型目录 1 个）。委托派活/状态响应带**非秘密** `grantId`/`grantExpiresAt`/`grantLeaseUntil`，等待循环据此**自适应认证续租**（短租约也不会过期，不扩大永久授权）。
-- **动态模型路由（第五轮新功能，`model:auto` 默认）**：插件管理的任务（编码/评审子代理、有明确来源的普通会话 queue 任务）在**派活前**从本机**已注册** provider 目录里选模型，并在模型失效时有界切换：
+- **动态模型路由（第五轮新功能，`model:auto` 默认；0.1.17 调整选模时序）**：插件管理的任务（编码/评审子代理、有明确来源的普通会话 queue 任务）在**派活前**从本机**已注册** provider 目录里选模型，并在模型失效时有界切换：
   - 输入：`model` 支持 `auto`（默认）/`fast`/`pro`（兼容偏好）/`default`（继承当前选择）/精确模型 id；精确指定可配 `provider`（跨 provider 同名模型**不合并**，缺 provider 时明确拒绝并给候选）；`modelFallback:false` 关闭本任务切换（精确指定默认固定）。
   - **四个入口同一契约**：HTTP `/api/dsh-bridge/task`、`/api/dsh-bridge/review`、MCP `dsh_task`/`dsh_review`、CLI `task.mjs`/`review.mjs`（`--session`/`--find`/`--cwd` 三种目标一致；评审与编码同 kind=review/worker 语义，评审也支持 `--origin`、模型预检与逐次 status 来源核对）。原生工具 `dsh_collab_send`/`dsh_collab_review` 走同一任务级机制。`provider+model` 是**一对身份**，任何入口都不会只发一半。
   - 只读目录：`GET /api/dsh-bridge/models`、MCP `dsh_models`、CLI `dsh-task --models`；`capabilities.modelRouting` 供客户端**预检**（旧网关遇到新语义零派活）。
-  - 归属与恢复：首请求用官方 `agent/inbox/claimed` 按派活前登记的 requestId 认领（不靠事后日志）；失败只用**稳定 failure.code** 分类，同 turn/step 内切换（不重派 prompt、不新建 child、不重跑已执行工具）；默认最多 3 个不同候选、每候选与整任务都有时限；用户取消/安全拦截/审批拒绝/工具错误/未知异常**不**靠切模型绕过。
-  - 边界：目录可见 ≠ 凭据/额度/远端健康已验证（没有质量/价格评分，`toolUpdate` 不是"支持工具"布尔）；不使用 `selectModel`/`saveSelection`，不改 readonly options/全局 preset；任务收口时**条件恢复**用户原选择（人类后选的模型优先）。
+  - 归属与恢复：首请求用官方 `agent/inbox/claimed` 按派活前登记的 requestId 认领（不靠事后日志）；失败只用**稳定 failure.code** 分类；默认最多 3 个不同候选、每候选与整任务都有时限；用户取消/安全拦截/审批拒绝/工具错误/未知异常**不**靠切模型绕过。设计上支持同 turn/step 内的有界切换（不重派 prompt、不新建 child、不重跑已执行工具），但 **0.1.17 未实测这条切换路径**。
+  - 边界：目录可见 ≠ 凭据/额度/远端健康已验证（没有质量/价格评分，`toolUpdate` 不是"支持工具"布尔）；不复用 `selectModel`/`saveSelection` 改全局默认；复用已有子代理时，只在 `agent/inbox/claimed` 验证归属（rootOf / expectedOwner）通过后才同步调用 `agent.model.select`，不写用户会话或全局 preset；任务收口时**条件恢复**用户原选择（人类后选的模型优先）。
+  - 0.1.17 选模时序：新建 worker/reviewer 在 `startActivation` / `startContinuable` 的 `agentOptions` 里带完整 `provider+model`（含 Flash 编码任务触发默认 Pro 独立评审），不再等到 `agent/request` 才第一次覆盖（DSH 0.3 在请求前就快照模型）。**未覆盖、不宣称已实测**：同一 turn/step 内模型故障后的自动切换；给已有会话强制换模型。
   - 证据：[docs/DSH_MODEL_ROUTING_M0_EVIDENCE.md](docs/DSH_MODEL_ROUTING_M0_EVIDENCE.md)；审计（稳定 code，无正文/密钥）落 `<assoc>/model-routing.jsonl`，任务状态可查 `route` 与 `routeAudit`。
 - **认证**：`X-Dsh-Control` 传**私有 raw key**（MCP/CLI 内部读取；服务端只存域分离单向摘要，**摘要不能用于登录**）；缺 key = 能力关闭；不存在未认证的 enable/bootstrap/领 token 路由。
 - **授权**：`origin/task/session/callId` 只是定位符，**不构成授权**；真正的授权 = 绑定 task/origin/session/版本/期限的不可变 grant + 服务端按**不可变宿主快照**核对的指纹 + 单次状态机 + 审计写成功才放行。审批查询/决定必须显式带 `originThreadId`+`taskId`（服务端硬核对，绝不跨来源泄露）。
@@ -489,7 +507,8 @@ dsh-task --status <taskId> --origin <id> --grant <grantId> --status-wait
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `DSH_BRIDGE_URL` | `http://127.0.0.1:3080` | 网关地址。**建议按上文把 DSH 桌面端固定到 3080**；不固定时它是 GUI 的随机端口，每次重启都会变 |
+| `DSH_BRIDGE_URL` | `http://127.0.0.1:3080` | 网关地址。**必须是回环地址**（`127.0.0.1` / `[::1]`；带用户名或非回环会拒绝发凭据）。**建议按上文把 DSH 桌面端固定到 3080**；不固定时它是 GUI 的随机端口，每次重启都会变 |
+| 本机网关凭据文件 | `~/.dsh-codex-bridge/<协议>-<地址族>-<端口>.key`（如 `http-v4-3080.key`） | 0.1.17 起由网关按监听协议/地址/端口自动生成并随启动轮换（64-hex）；CLI/MCP 自动读取并附带 `x-dsh-bridge`，**不要手工传给其它主机**；与审批的 `X-Dsh-Control` 相互独立 |
 | `DSH_COLLAB_SUBAGENT_PROVIDER` | 自动（`subagent → spawn → fork`） | 强制指定 worker/reviewer 使用的 subagent provider；外部 provider（如官方 `codex`）不允许，仍会回退到白名单 |
 | `DSH_BRIDGE_WORKSPACE` | `D:\Harness` | 网关默认共享工作目录 |
 | `DSH_BRIDGE_ROOT` | `D:\Harness` | `dsh_read_file` 相对路径基准 |
@@ -518,9 +537,10 @@ dsh-task --status <taskId> --origin <id> --grant <grantId> --status-wait
 - **同一通道同时只允许一个在途任务**（含评审：同一目录一个）：第二个被 `worker-bucket-busy` / `reviewer-bucket-busy` 拒绝，避免完成结果被猜给错误的任务。这是为了保护结果归属，代价是"同 lane 快速连发"需要等前一条结束（或换 lane）
 - **MCP 侧用 `fetch` 调网关**：若网关端口落在 fetch 规范的禁用端口（`1/7/9/…/6000/6665-6669/6697/10080` 等），undici 会直接以 `bad port` 拒绝连接（表现为"网关在跑但 MCP 全部失败、且没有任何网关日志"）。默认端口（3080 / GUI 端口）不受影响；CLI 用 `node:http`，不受该限制。
 - **替换包内容不会热重载**：升级后必须重启 profile 进程，否则跑的还是旧 JS 模块（HMR 只重挂组合，不复用新代码）
-- **组合包被取消选中 = 插件完全不挂载**：此时所有 `/api/dsh-bridge/*` 都落到网关鉴权层返回 401（不是 404，容易误判成没装）
+- **组合包被取消选中 / 插件完全不挂载**：所有 `/api/dsh-bridge/*` 请求到不了桥接路由，`dsh-task --models` 会报认证失败。**注意**：0.3.0-rc.4 起即使插件正常挂载，未带本机凭据的裸 `curl` 也返回 401（预期），所以不能只凭 401 判断「没装」；以 `dsh-task --models` 能返回模型目录、或插件页里该行 active 为准。
+- **未实测、不要宣称**（0.1.17）：同一 turn/step 内模型故障后的自动切换；对已有会话强制换模型。本版实测覆盖的是新建 worker/reviewer 在准备步骤前拿到完整 provider+model，以及复用子代理在归属验证后同步选模。
 - **DSH profile 的 pnpm 供应链冷却**：新发布的版本约 24 小时内会被 `minimumReleaseAge` 拒绝安装（`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`）；管理器会把它写进 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude` 才放行。刚发版就装不上属正常，不是包的问题
-- 升级已装组合包：客户端插件页没有升级入口，官方姿势是**卸载 → 重装**；但卸载会把该包从 `dsh.profile.bundles` 移除，重装后**要确认它被重新选中**，否则插件不会挂载（表现为所有 `/api/dsh-bridge/*` 都落到网关鉴权层返回 401）。更省事的做法是直接 `dsh plugin add <包>@<版本>`，见上文「升级到新版本」
+- 升级已装组合包：客户端插件页没有升级入口，官方姿势是**卸载 → 重装**；但卸载会把该包从 `dsh.profile.bundles` 移除，重装后**要确认它被重新选中**，否则插件不会挂载（`dsh-task --models` 会报认证失败；别只看裸 curl 的 401）。更省事的做法是直接 `dsh plugin add <包>@<版本>`，见上文「升级到新版本」。
 - Codex Desktop Windows 本地市场技能注入 bug（见上，MCP 通道不受影响）
 - 动态插件环境无 `AbortSignal`，冷恢复失败时自动降级为一次性执行；宿主组合持久化版无此问题
 - ChatGPT Plus 写入型 MCP 的开放度取决于 OpenAI 产品策略
@@ -535,7 +555,7 @@ node --test test/*.test.mjs            # 全部行为回归（CI 用的是这条
 
 - 路由级测试会断言 **worker 分支确实调用了 `startContinuable`**、**session 分支只调用 `prompt` 且不建 owner/子代理**——这类"参数遮蔽/串线"缺陷只有在这一层才抓得到（v0.1.2~0.1.4 的 `deliver` 遮蔽 bug 就是它抓回来的）。
 - `test/dsh-compat.test.mjs` 是宿主/边界守卫：DSH 升级时核对 `engines.dsh` 与 SDK 入口是否漂移；同时断言 bundle patch 不再内置 Codex 0.167 已移除的 `codex mcp-server`，而旧版模板仍保留该可选通道。
-- CI（`.github/workflows/publish.yml`）每次 tag 都跑：语法检查 → 单测（当前 **248 项**）→ 包契约 → 版本号三处一致 → tarball 清单 → 干净目录安装 + CLI/MCP 冒烟 → **9 工具**握手断言 → bridge 导出契约。**任何一步失败都不会发布**。
+- CI（`.github/workflows/publish.yml`）每次 tag 都跑：语法检查 → 单测（当前 **253 项**）→ 包契约 → 版本号三处一致 → tarball 清单 → 干净目录安装 + CLI/MCP 冒烟 → **9 工具**握手断言 → bridge 导出契约。**任何一步失败都不会发布**。
 - 发布：`package.json` / `.codex-plugin/plugin.json` / `mcp/dsh-mcp.mjs` 的 `SERVER_VERSION` 三处同步改版本 → commit → 打 tag `vX.Y.Z` → 推 tag，CI 自动带 provenance 发布。
 
 ## 项目来源与鸣谢

@@ -11,12 +11,10 @@
 //       --revoke-grant <grantId>；审批类退出码 9=needs-approval（任务非终态、等审批）
 // 用法: node task.mjs --in "<指令>" [--cwd 目录] [--lane 名] [--model fast|pro] [--commit] [--timeout 秒] [--origin <id>]
 import fs from 'node:fs'
-import http from 'node:http'
+import { GATEWAY, request } from './gateway.mjs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { initControlKey, controlHeaderValue } from '../../../../../../harness/codex-approvals.mjs'
-
-const GATEWAY = process.env.DSH_BRIDGE_URL || 'http://127.0.0.1:3080'
+import { initControlKey, controlHeaderValue } from './credentials.mjs'
 
 // 历史文件候选位置（按优先顺序）：Codex 沙箱可能拒绝写入工作目录，逐级降级。
 // 可用环境变量 DSH_BRIDGE_HISTORY 指定唯一位置。
@@ -118,37 +116,6 @@ function resolveOrigin(opts) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-// ---- 请求层：node:http + Connection: close，避免 undici keep-alive 退出断言 ----
-function request(method, urlStr, body, extraHeaders) {
-  return new Promise((resolve, reject) => {
-    let u
-    try { u = new URL(urlStr) } catch (e) { reject(e); return }
-    const payload = body !== undefined ? JSON.stringify(body) : undefined
-    const headers = { 'Content-Type': 'application/json', Connection: 'close', ...(extraHeaders || {}) }
-    if (payload !== undefined) headers['Content-Length'] = Buffer.byteLength(payload)
-    const req = http.request({
-      hostname: u.hostname,
-      port: u.port ? Number(u.port) : 80,
-      path: u.pathname + u.search,
-      method,
-      headers,
-    }, (res) => {
-      const chunks = []
-      res.on('data', (c) => chunks.push(c))
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8')
-        let json = null
-        try { json = text === '' ? null : JSON.parse(text) } catch (e) { /* non-JSON body */ }
-        resolve({ status: res.statusCode || 0, text, json })
-      })
-    })
-    req.setTimeout(30000, () => req.destroy(new Error('request timeout')))
-    req.on('error', reject)
-    if (payload !== undefined) req.write(payload)
-    req.end()
-  })
-}
-
 /**
  * 只读核验网关是否真的支持"持久来源绑定"（GET /status，不会派活）。
  * **不靠包版本猜**：旧网关会忽略 originThreadId 并照常 accepted → 产生"未绑定"任务。
@@ -162,6 +129,7 @@ async function originBindingSupported() {
       && body.capabilities.originBinding !== null && typeof body.capabilities.originBinding === 'object'
       && body.capabilities.originBinding.supported === true
   } catch (e) {
+    if (e.code === 'gateway-auth-failed') throw e
     return false
   }
 }
@@ -523,7 +491,7 @@ async function main() {
   // 只读模型目录（M2）：不派活、不投递；旧网关没有 capabilities.modelRouting → 明确拒绝（零副作用）。
   if (opts.models) {
     let cap
-    try { cap = await request('GET', GATEWAY + '/api/dsh-bridge/status') } catch (e) { cap = { json: null } }
+    try { cap = await request('GET', GATEWAY + '/api/dsh-bridge/status') } catch (e) { if (e.code === 'gateway-auth-failed') throw e; cap = { json: null } }
     const routing = cap.json !== null && typeof cap.json === 'object' && cap.json.capabilities !== null && typeof cap.json.capabilities === 'object' ? cap.json.capabilities.modelRouting : undefined
     if (routing === undefined || routing === null || routing.supported !== true) {
       console.error('task.mjs: 网关未声明 capabilities.modelRouting（旧网关/插件未装载）——模型目录查询拒绝，未做任何派活。')
@@ -691,7 +659,7 @@ async function main() {
     || (opts.model !== '' && opts.model !== 'fast' && opts.model !== 'pro')
   if (usesModelRouting) {
     let cap
-    try { cap = await request('GET', GATEWAY + '/api/dsh-bridge/status') } catch (e) { cap = { json: null } }
+    try { cap = await request('GET', GATEWAY + '/api/dsh-bridge/status') } catch (e) { if (e.code === 'gateway-auth-failed') throw e; cap = { json: null } }
     const routing = cap.json !== null && typeof cap.json === 'object' && cap.json.capabilities !== null && typeof cap.json.capabilities === 'object' ? cap.json.capabilities.modelRouting : undefined
     if (routing === undefined || routing === null || routing.supported !== true) {
       console.error('task.mjs: 网关未声明 capabilities.modelRouting（旧网关/插件未装载）——模型路由参数预检拒绝，未发出任何指令。')

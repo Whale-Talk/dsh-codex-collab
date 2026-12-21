@@ -23,6 +23,7 @@ const loadBridge = async () => {
   bridgePromise = (async () => {
     fixtureRoot = await mkdtemp(path.join(tmpParent, 'dsh-bridge-test-'))
     await cp(path.join(repoRoot, 'harness'), path.join(fixtureRoot, 'harness'), { recursive: true })
+    await cp(path.join(repoRoot, 'codex-plugin'), path.join(fixtureRoot, 'codex-plugin'), { recursive: true })
     const stubRoot = path.join(fixtureRoot, 'node_modules', '@deepseek-ai', 'dsh-tools')
     await mkdir(stubRoot, { recursive: true })
     await writeFile(path.join(stubRoot, 'package.json'), JSON.stringify({ type: 'module', main: './index.js', exports: './index.js' }), 'utf8')

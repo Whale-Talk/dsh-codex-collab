@@ -21,6 +21,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { installBridgeAuth, isLoopback } from './bridge-auth.mjs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import {
   ASSOC_REASONS,
@@ -112,10 +113,7 @@ export async function apply(ctx) {
 
   const DEFAULT_WORKSPACE = process.env.DSH_BRIDGE_WORKSPACE || 'D:\\Harness'
   const uid = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
-  const isLoopback = (req) => {
-    const a = req.socket ? req.socket.remoteAddress : ''
-    return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1'
-  }
+  const bridgeAuth = installBridgeAuth(ctx)
   const signalOf = () => new AbortController().signal
 
   const errText = (e) => {
@@ -1034,7 +1032,7 @@ export async function apply(ctx) {
     }, signalOf())
   }
 
-  const startChildWith = async (bucket, firstInstruction, brief) => {
+  const startChildWith = async (bucket, firstInstruction, brief, chosen) => {
     const parent = await ensureOwner(bucket)
     const provider = pickProvider()
     if (provider === undefined) throw new Error('no continuable subagent provider registered')
@@ -1047,12 +1045,15 @@ export async function apply(ctx) {
     // DSH 0.2.2 的 `SubagentActivationSpec` 直接把任务选项放在顶层（`prompt`/`parent`/`agentOptions`），
     // 旧的嵌套 `request` 字段与 `toolFilter` 已移除；`toolFilter` 的禁止项改由原生工具的
     // `register(def, { when })` 对 subagent 会话隐藏来保证（见下方工具注册）。
+    // DSH 0.3 snapshots the model before agent/request. Select the complete
+    // pair at activation, including for an automatic Pro review of a Flash task.
+    const agentOptions = chosen ?? (bucket.model !== null ? { model: bucket.model } : undefined)
     const spec = {
       provider,
       label,
       prompt,
       parent,
-      ...(bucket.model !== null ? { agentOptions: { model: bucket.model } } : {}),
+      ...(agentOptions ? { agentOptions: { ...agentOptions } } : {}),
       ...childId,
       signal: signalOf(),
     }
@@ -1133,7 +1134,7 @@ export async function apply(ctx) {
     bucket.observationAbort?.abort()
   }
 
-  const deliver = async (bucket, instruction, brief, followupPrefix, requestId) => {
+  const deliver = async (bucket, instruction, brief, followupPrefix, requestId, chosen) => {
     const parent = await ensureOwner(bucket)
     bucket.progressTail = ''
     if (bucket.childId !== null) {
@@ -1144,7 +1145,7 @@ export async function apply(ctx) {
     bucket.executingTaskId = requestId
     if (bucket.childId === null) {
       if (bucket.childPromise === null) {
-        bucket.childPromise = startChildWith(bucket, instruction, brief).catch((e) => { bucket.childPromise = null; throw e })
+        bucket.childPromise = startChildWith(bucket, instruction, brief, chosen).catch((e) => { bucket.childPromise = null; throw e })
         await bucket.childPromise
       } else {
         await bucket.childPromise
@@ -2102,7 +2103,7 @@ export async function apply(ctx) {
       }
     }
     try {
-      const delivered = await deliver(bucket, instruction, ROLE_BRIEF(cwd), '[Codex 指令] ', task.taskId)
+      const delivered = await deliver(bucket, instruction, ROLE_BRIEF(cwd), '[Codex 指令] ', task.taskId, task.route?.chosen)
       if (delivered.fallback) {
         // 兜底路径**不再冒充成功**：worker 继续失败必须如实 error（不重派、不 one-shot 重做）。
         task.status = 'error'
@@ -2182,7 +2183,7 @@ export async function apply(ctx) {
       return task
     }
     try {
-      const delivered = await deliver(bucket, instruction, REVIEWER_BRIEF(cwd), '[评审请求] ', task.taskId)
+      const delivered = await deliver(bucket, instruction, REVIEWER_BRIEF(cwd), '[评审请求] ', task.taskId, task.route?.chosen)
       if (delivered.fallback) {
         task.status = 'done'
         task.result = delivered.output
@@ -2522,6 +2523,7 @@ export async function apply(ctx) {
   }
 
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/task',
     handler: async (req, res) => {
@@ -2651,6 +2653,7 @@ export async function apply(ctx) {
 
   // 只读模型目录（M2）：`GET /api/dsh-bridge/models` —— 不激活任何会话、不发起模型请求、不显示凭据/endpoint。
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/models',
     handler: async (req, res) => {
@@ -2673,6 +2676,7 @@ export async function apply(ctx) {
 
   // 只读"找到会话"：不创建、不投递、不激活 Agent（search/附件/历史页都不激活）。
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/sessions',
     handler: async (req, res) => {
@@ -2759,6 +2763,7 @@ export async function apply(ctx) {
   }))
 
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/review',
     handler: async (req, res) => {
@@ -2790,6 +2795,7 @@ export async function apply(ctx) {
   }))
 
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/tasks',
     handler: async (req, res) => {
@@ -2823,6 +2829,7 @@ export async function apply(ctx) {
   }))
 
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/cancel',
     handler: async (req, res) => {
@@ -2965,6 +2972,7 @@ export async function apply(ctx) {
   const ensureGrantView = (grant, credDigest) => (grant !== undefined && grant !== null && grant.credDigest === credDigest)
 
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'prefix',
     path: '/api/dsh-bridge/approvals',
     handler: async (req, res) => {
@@ -3237,6 +3245,7 @@ export async function apply(ctx) {
   }))
 
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/status',
     handler: async (req, res) => {
@@ -3415,6 +3424,7 @@ export async function apply(ctx) {
   }))
 
   ctx.effect(() => webServer.register({
+    auth: bridgeAuth,
     kind: 'exact',
     path: '/api/dsh-bridge/debug',
     handler: async (req, res) => {
@@ -3461,6 +3471,7 @@ export async function apply(ctx) {
   }))
 
   ctx.effect(() => webServer.registerUpgrade({
+    auth: bridgeAuth,
     path: '/api/dsh-bridge/ws',
     handler: (req, socket) => {
       if (!isLoopback(req)) { socket.destroy(); return }

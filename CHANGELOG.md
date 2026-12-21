@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.17 — 2026-12-22
+
+- 修复 **DSH 0.3.0-rc.4 默认 Desktop Peer 鉴权**下的本机网关调用（此前桥接请求会被宿主鉴权层 401）：
+  - 新增 `harness/bridge-auth.mjs`：为每条 `/api/dsh-bridge/*` 路由（含审批前缀与 WebSocket upgrade）注册 `auth` 选择器。无桥接凭据的请求仍走 DSH Desktop 原 Peer 登录；只有来自回环地址且带正确凭据的请求才被该路由放行为匿名。
+  - 新增 `codex-plugin/plugins/dsh/skills/dsh-collab/scripts/credentials.mjs` 与 `gateway.mjs`：网关启动时按监听协议、地址（`127.0.0.1` / `::1`）、端口生成独立的随机 64-hex 本机凭据，写入 `~/.dsh-codex-bridge/<协议>-<v4|v6>-<端口>.key`（如 `http-v4-3080.key`），随启动生成新 key、卸载时清理旧文件。`dsh-task` / `dsh-review` / `dsh-mcp` 自动读取并附带 `x-dsh-bridge` 头；只发送给回环、协议/端口匹配的 `/api/dsh-bridge/*`，拒绝非回环或带用户名的 URL。
+  - 保留原 Desktop Peer 鉴权；审批仍用独立的 `X-Dsh-Control`（`~/.dsh-codex-approval/control.key`），**网桥凭据不能批准任务**。
+  - **裸 `curl` 返回 401 是预期的**；README 健康检查改用会带凭据的 `dsh-task --models`。升级需两端同版本、重启 DSH 并刷新 Codex 的 MCP 进程（重开 Codex 会话）。
+- 模型选择时序（DSH 0.3 在请求前快照模型）：
+  - 新建 worker/reviewer 时，把选好的完整 `provider+model` 通过 activation 的 `agentOptions` 在**准备步骤前**传入（含 Flash 编码任务默认触发 Pro 独立评审）。复用已有子代理时，仅在 `agent/inbox/claimed` 归属校验通过后同步 `agent.model.select()`；归属不成立则 fail-closed。
+  - **未覆盖、未实测**：同一 turn/step 内模型故障切换；给已有会话强制换模型。发布说明与 README 均不宣称这两项。
+- `mcp/dsh-mcp.mjs`：修复 stdin 管道过早 EOF 会切断已在途的响应——EOF 后最多等 5 秒（`.unref()`）让短请求收尾，同时不会让已断开的客户端无限保留审批租约。
+- Codex 插件缓存自包含：`codex-plugin/.../scripts/{gateway,credentials}.mjs` 不再导入仓库 `harness/`，单独复制 `codex-plugin` 即可运行；手工部署仍须保留 `harness/`、`mcp/`、`codex-plugin/` 的相对结构（`harness`/`mcp` 反向导入 `codex-plugin` 的脚本）。`harness/codex-approvals.mjs` 保留对旧导出（`sha256Hex`、控制凭据函数）的 re-export 兼容。
+- 测试：新增 `test/bridge-auth.test.mjs`（4 项）与选模回归；`node --test test/*.test.mjs` **253 项全部通过，0 跳过 / 0 失败**；19 个模块语法检查通过；打包 50 个文件。
+- 真机验证（DSH Desktop 0.3.0-rc.4 + Codex CLI 0.179.0）：无凭据 401、认证 200、`dsh-task --models`、精确会话解析、独立缓存 CLI、Flash 编码并运行测试、默认 Pro 独立评审通过、重启后按来源查回历史结果；`DSH_SUM_42`、`EDGE_ZERO_OK` 独立复跑通过。子任务内 Node 偶有 Crashpad 管道 stderr 警告，退出码仍为 0。
+
 ## 0.1.16 — 2026-12-21
 
 - 适配 DSH **0.3.0-rc.4**（上一验证基线 0.3.0-rc.3）：`engines.dsh` 收紧为 `>=0.3.0-rc.4 <0.4.0`。

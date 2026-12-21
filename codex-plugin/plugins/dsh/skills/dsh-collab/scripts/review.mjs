@@ -10,10 +10,8 @@
 //   - 显式 provider+model 是一对身份，必须成对发送；
 //   - 旧网关没有 capabilities.modelRouting / originBinding 时 → **零派活**拒绝，绝不忽略新参数照常执行。
 import fs from 'node:fs'
-import http from 'node:http'
+import { GATEWAY, request } from './gateway.mjs'
 import { execFileSync } from 'node:child_process'
-
-const GATEWAY = process.env.DSH_BRIDGE_URL || 'http://127.0.0.1:3080'
 
 function parseArgs(argv) {
   const out = { timeoutSec: 900, cwd: '', diff: '', focus: '', origin: '', model: '', provider: '', valueError: undefined }
@@ -49,37 +47,6 @@ function parseArgs(argv) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-// node:http + Connection: close，避免 undici keep-alive 退出断言
-function request(method, urlStr, body) {
-  return new Promise((resolve, reject) => {
-    let u
-    try { u = new URL(urlStr) } catch (e) { reject(e); return }
-    const payload = body !== undefined ? JSON.stringify(body) : undefined
-    const headers = { 'Content-Type': 'application/json', Connection: 'close' }
-    if (payload !== undefined) headers['Content-Length'] = Buffer.byteLength(payload)
-    const req = http.request({
-      hostname: u.hostname,
-      port: u.port ? Number(u.port) : 80,
-      path: u.pathname + u.search,
-      method,
-      headers,
-    }, (res) => {
-      const chunks = []
-      res.on('data', (c) => chunks.push(c))
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8')
-        let json = null
-        try { json = text === '' ? null : JSON.parse(text) } catch (e) { /* non-JSON */ }
-        resolve({ status: res.statusCode || 0, text, json })
-      })
-    })
-    req.setTimeout(30000, () => req.destroy(new Error('request timeout')))
-    req.on('error', reject)
-    if (payload !== undefined) req.write(payload)
-    req.end()
-  })
-}
 
 function resolveDiff(cwd, diffSpec) {
   if (!diffSpec || diffSpec === '' || diffSpec === 'git') {
@@ -119,6 +86,7 @@ async function capabilityOf() {
     if (body === null || typeof body !== 'object' || body.capabilities === null || typeof body.capabilities !== 'object') return { ok: false, reason: 'no-capabilities' }
     return { ok: true, capabilities: body.capabilities }
   } catch (e) {
+    if (e.code === 'gateway-auth-failed') throw e
     return { ok: false, reason: 'status-unreachable' }
   }
 }

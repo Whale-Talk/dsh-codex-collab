@@ -126,6 +126,27 @@ test('HTTP /review：默认 auto 真正选 DeepSeek、显式 pair 生效、精�
   } finally { await gateway.close() }
 })
 
+test('DSH 0.3 在首步准备前就收到 worker 和 reviewer 的完整选模结果', async () => {
+  const specs = []
+  const gateway = await startGateway({
+    assocRoot: await makeTmp('dsh-activation-'), llm: offlineLlm(),
+    subagents: { async startActivation(spec) { specs.push(spec); return { childId: spec.childId } } },
+  })
+  try {
+    for (const kind of ['task', 'review']) {
+      const result = await post(gateway.url + '/api/dsh-bridge/' + kind, {
+        cwd: 'E:/tmp/activation', originThreadId: 'test', instruction: 'test', diff: 'test',
+        ...(kind === 'task' ? { provider: 'alternate-offline', model: 'alternate' } : {}),
+      })
+      assert.equal(result.status, 202)
+      const spec = specs.at(-1)
+      assert.deepEqual(spec.agentOptions, result.body.route.chosen)
+      assert.notEqual(spec.agentOptions.provider, 'fake-provider')
+    }
+    assert.equal(specs.length, 2)
+  } finally { await gateway.close() }
+})
+
 test('真实 CLI task.mjs：session（--session 与 --find）与 worker 都必须成对发出 provider+model+modelFallback+origin', async () => {
   const cap = await startCapture()
   const env = { DSH_BRIDGE_URL: cap.url }
