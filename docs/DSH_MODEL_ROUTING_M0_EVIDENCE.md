@@ -27,6 +27,8 @@ DSH 于 2026-11-04 升级到 **0.2.2-rc.1**（`dsh-app-boot`/`dsh-agent-loop`/`d
 
 **0.3.0-rc.3（0.1.14 追记）**：本地 subagent provider 的 `prepareContinuable()` 被 `continuable: true` 声明替代（`supportsContinuable` 同时接受两者）；`ctx.tools.register(def, { when })` 被移除 → 原生工具改回全局注册并用 `execute(args, exec)` 拒绝 `exec.agent` 的 subagent 调用方（`subagent-forbidden`），子代理创建后再 best-effort 在子 agent 作用域 `ctx.tools.restrict({ deny: [...] })` 隐藏；`SessionProjectionRegistry` 注入 `ctx.sessionData`（没有 provider 不激活），Session 类/`snapshotEvents` 移到 `dsh-session-store` / `dsh-session-data`；inbox 的 `claim()`/`clear()` 新增 `claimDiscarded` 字段与逐条 `agent/inbox/claimed` 发出。`engines.dsh` 收紧为 `>=0.3.0-rc.3 <0.4.0`。测试 246 项；0.3.0-rc.3 临时 profile 真机：providers=`spawn,fork`、`provider=spawn`、任务 `accepted → done` 结果 `OK`。
 
+**0.3.0-rc.4（0.1.16 追记）**：升级指南索引里没有 `v0.3.0-rc.3` 条目（rc.3→rc.4 无登记的破坏性变更），对照 rc.2 及更早已处理条目均不涉及本插件；未新增代码改动。`engines.dsh` 收紧为 `>=0.3.0-rc.4 <0.4.0`。248 项测试通过（含真实 rc.4 SDK 上的 compat / approval-native / delivery-native）；desktop 0.3.0-rc.4 重启后 `include:dsh-bridge` fiberPhase `active`，`dsh_collab_send` dryRun 成功。Codex CLI 0.179.0 的 `codex plugin` / `codex mcp` 命令面不变。
+
 ## 1. 目录与能力 API（真实存在，非镜像）
 
 | 事实 | 本插件复核位置 | 对实现的意义 |

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.16 — 2026-12-21
+
+- 适配 DSH **0.3.0-rc.4**（上一验证基线 0.3.0-rc.3）：`engines.dsh` 收紧为 `>=0.3.0-rc.4 <0.4.0`。
+  - 升级指南索引里没有 `v0.3.0-rc.3` 条目（rc.3→rc.4 无登记的破坏性变更）；逐条对照 rc.2 及更早已处理条目，均不涉及本插件；未新增代码改动。
+  - 全量测试 **248** 项通过（compat / approval-native / delivery-native 在 rc.4 的真实 SDK 上均通过）。
+  - 真机（desktop 0.3.0-rc.4 重启后）：`include:dsh-bridge` enabled + fiberPhase `active`，`dsh_collab_send` dryRun 返回 ok/resolved。
+- Codex CLI **0.179.0**：`codex plugin` / `codex mcp` 命令面不变，插件清单与 MCP 配置仍兼容，无需改代码（仅版本号同步）。
+- `index.json` 收录 0.1.16；locale 描述中的 DSH 版本要求同步为 `>=0.3.0-rc.4`。
+
 ## 0.1.15 — 2026-12-17
 
 - 插件商店可发现性元数据：
