@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./dsh-banner.png.png" width="100%">
+  <img src="./dsh-banner.png.png" alt="DSH Collab · Codex × DeepSeek Harness — 鲸鱼娘与龙娘用发光的折纸金鱼传递任务" width="100%">
 </p>
 
 # DSH Collab — Codex × DeepSeek Harness 双向编码协作
