@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH × Codex 双向编码协作",
-    "description": "Codex 与 DeepSeek Harness 的双向编码协作：Codex 把编码任务派给 DSH 子代理工人，实时查看进度与结果，并可另请独立评审子代理。包含 DSH 宿主网关、提供 9 个工具（dsh_task、dsh_sessions、dsh_task_status、dsh_task_cancel、dsh_review、dsh_read_file、dsh_approvals、dsh_approval_decide、dsh_models）的零依赖 MCP 服务器，以及 Codex 技能。需要 DSH >=0.3.0-rc.4，并按 README 配置 Codex 侧插件/MCP；建议固定 DSH 网关端口（推荐 3080）。任务在本机 DSH 子代理中用你配置的模型执行；审批委托需按任务显式开启；停用本组合包会停止网关并移除其工具。不支持向已打开的 ChatGPT 桌面对话投递消息。"
+    "description": "Codex 与 DeepSeek Harness 的双向编码协作：Codex 把编码任务派给 DSH 子代理工人，实时查看进度与结果，并可另请独立评审子代理。包含 DSH 宿主网关、提供 9 个工具（dsh_task、dsh_sessions、dsh_task_status、dsh_task_cancel、dsh_review、dsh_read_file、dsh_approvals、dsh_approval_decide、dsh_models）的零依赖 MCP 服务器，以及 Codex 技能。需要 DSH >=0.3.0-rc.5，并按 README 配置 Codex 侧插件/MCP；建议固定 DSH 网关端口（推荐 3080）。任务在本机 DSH 子代理中用你配置的模型执行；审批委托需按任务显式开启；停用本组合包会停止网关并移除其工具。不支持向已打开的 ChatGPT 桌面对话投递消息。"
   }
 }
