@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.19 — 2026-12-29
+
+- 适配 DSH **0.4.0-rc.1**（上一验证基线 0.3.0-rc.5）：`engines.dsh` 收紧为 `>=0.4.0-rc.1 <0.5.0`。
+  - `agent/request-finish` 取代 `agent/request-error`（v0.3.0-rc.4/agent-request-finish-event）：监听器改为 prepend `agent/request-finish`；只在 `reason.kind` 为 `error` / `aborted` 时按 `reason.failure` 分类并接管，成功（`stop`/`tool-calls`/`max-tokens` 等）必须 `next()`；provider 改读 `config.provider`。`capabilities.modelRouting.runtimeSwitch.via` 同步。
+  - `timer` 服务键迁到 `std:timer`（v0.4.0-alpha.2/cordis-std-timer）：`ctx.get('timer')` → `ctx.get('std:timer')`，debug services 与测试桩同步。
+  - 会话内容搜索改用 `ctx.sessionSearch.search({ query }, { signal })`（v0.4.0-alpha.2/session-search-*；一元 `controller.search` 已移除）：摘要取 `match.snippet`；`SESSION_SEARCH_DISABLED` / `CLOSED` / `INDEX_FAILED` / `SOURCE_UNAVAILABLE` / `INVALID_CONFIG` 等稳定错误码视为不可用并退回 list（`looksLikeDisabledSearch`）。
+  - 其它指南逐项核对但不涉及本插件：Agent 创建仍走 `ctx.agents.create`（v0.4.0-alpha.2/agent-loop-create）、listener 选项已是 EventOptions 对象、未使用 `agentCarrier` / `parentAgentOptionsForDelegation` 等。
+  - 测试 **255** 项通过，0 失败 / 0 跳过：新增 request-finish 成功必须 next() 的回归与 `/sessions` 经 `ctx.sessionSearch` 取 `match.snippet` 的回归；approval-native 依赖闭包补 `@deepseek-ai/dsh-agent`（0.4.0 `dsh-user-approval` 导入它）；compat 契约更新为 request-finish 并新增 sessionSearch 入口守卫。
+  - 本机 DSH **0.4.0-rc.1** 真机（重启后）：`include:dsh-bridge` active；`dsh-task --models`、`dsh-task --sessions` 等路径验证见提交说明。
+- Codex CLI **0.180.0** 未变化：`codex plugin` / `codex mcp` 命令面与插件缓存兼容，无需改代码。
+- `index.json` 收录 0.1.19（发布后填真实 `publishTimestamp`）；locale 描述中的 DSH 版本要求同步为 `>=0.4.0-rc.1`。
+
 ## 0.1.18 — 2026-12-24
 
 - 适配 DSH **0.3.0-rc.5**（上一验证基线 0.3.0-rc.4）：`engines.dsh` 收紧为 `>=0.3.0-rc.5 <0.4.0`。

@@ -77,7 +77,7 @@ export async function apply(ctx) {
   const webServer = ctx.webServer
   const agents = ctx.agents
   const subagents = ctx.subagents
-  const timer = ctx.get('timer')
+  const timer = ctx.get('std:timer')
   const sessionQuery = ctx.get('sessionQuery')
   const agentPresets = ctx.get('agentPresets')
   const sessionPersistence = ctx.get('sessionPersistence')
@@ -474,7 +474,7 @@ export async function apply(ctx) {
         runtimeSwitch: {
           supported: true,
           sameTurnStep: true,
-          via: 'agent/request+agent/request-error',
+          via: 'agent/request+agent/request-finish',
           boundedCandidates: DEFAULT_ROUTE_LIMITS.maxCandidates,
         },
         workerFirstRequest: 'spec.childId+live-registry-equality',
@@ -1207,13 +1207,24 @@ export async function apply(ctx) {
     && record.tracker.sawRequest === true && record.tracker.end === undefined
 
   const sessionSearch = async (query) => {
-    const controller = sessionControllerNow()
-    if (controller === undefined) {
-      throw Object.assign(new Error('sessionController service is not mounted in this profile'), { code: 'bridge/no-controller' })
+    const search = ctx.get('sessionSearch')
+    if (search === undefined || search === null || typeof search.search !== 'function') {
+      throw Object.assign(new Error('sessionSearch service is not mounted in this profile'), { code: 'SESSION_SEARCH_DISABLED' })
     }
-    const value = await controller.search({ query }, signalOf())
+    // DSH 0.4.0：一元 Remote session/search（旧 controller.search）已移除，改用独立 ctx.sessionSearch。
+    // search(query, { signal }) 返回有界的 SessionSearchSessionHit[]（按相关度排序）。
+    const value = await search.search({ query }, { signal: signalOf() })
     const items = value !== undefined && value !== null && Array.isArray(value.items) ? value.items : []
-    return items.filter((it) => it !== null && typeof it === 'object' && typeof it.sessionId === 'string' && it.sessionId !== '')
+    const out = []
+    for (const it of items) {
+      if (it === null || typeof it !== 'object' || typeof it.sessionId !== 'string' || it.sessionId === '') continue
+      // 0.4.0 的 hit 把摘要放在 match.snippet；兼容顶层 snippet / title。
+      const snippet = typeof it.snippet === 'string' ? it.snippet
+        : (it.match !== null && typeof it.match === 'object' && typeof it.match.snippet === 'string' ? it.match.snippet
+          : (typeof it.title === 'string' ? it.title : ''))
+      out.push({ sessionId: it.sessionId, snippet })
+    }
+    return out
   }
 
   /**
@@ -3435,7 +3446,7 @@ export async function apply(ctx) {
       const out = {
         pending: 0, historyCount: history.length, presets: [], providers: [], provider: null, buckets: [], reviewers: [],
         sessionController: probe('sessionController'),
-        services: Object.fromEntries(['sessionController', 'connection', 'sessionQuery', 'sessionPersistence', 'workspaceRegistry', 'agents', 'subagents', 'agentPresets', 'timer', 'llm'].map((n) => [n, probe(n)])),
+        services: Object.fromEntries(['sessionController', 'connection', 'sessionQuery', 'sessionPersistence', 'workspaceRegistry', 'agents', 'subagents', 'agentPresets', 'std:timer', 'llm'].map((n) => [n, probe(n)])),
         sessionTargets: [], models: knownModels, modelProvider, modelListError, workspaces: [],
         capabilities: capabilityReport(),
         observation: observations.status(),

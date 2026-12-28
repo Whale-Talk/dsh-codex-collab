@@ -492,8 +492,11 @@ export const sessionTitleOf = (summary) => {
   return ''
 }
 
-/** search 在本部署被禁用时的报错特征（session-query 索引 openAt: "never"）。 */
+/** search 在本部署被禁用/不可用时的报错特征（旧 session-query openAt: "never"，或 0.4.0 sessionSearch 的稳定错误码）。 */
 export const looksLikeDisabledSearch = (error) => {
+  const code = error !== null && typeof error === 'object' && typeof error.code === 'string' ? error.code : ''
+  if (code === 'SESSION_SEARCH_DISABLED' || code === 'SESSION_SEARCH_CLOSED' || code === 'SESSION_SEARCH_INDEX_FAILED'
+    || code === 'SESSION_SEARCH_SOURCE_UNAVAILABLE' || code === 'SESSION_SEARCH_INVALID_CONFIG') return true
   const text = error !== null && typeof error === 'object' && typeof error.message === 'string'
     ? error.message
     : String(error === undefined || error === null ? '' : error)

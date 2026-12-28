@@ -2,7 +2,7 @@
  * 动态模型路由的**宿主接线**（M2，第二轮验收修正版）。
  *
  * 第二轮修正要点（逐条对应 Root 第二轮反例）：
- *  1. `agent/request-error` 必须 **prepend**，且托管任务**拥有恢复/终止权**：耗尽抛结构化错误终止、
+ *  1. `agent/request-finish`（DSH 0.4.0 起；0.3.0-rc.5 及更早已用 `agent/request-error`）必须 **prepend**，且托管任务**拥有恢复/终止权**：只在 `reason.kind` 为 `error`/`aborted` 时接管；耗尽抛结构化错误终止、
  *     其它终态直接 `return undefined` **不调 next**（`llm-retry` 的 always 在**外层**，append/交给 next 会被吞并重试）。
  *  2. 生命周期用 **closed + generation 门闩**：每个 await 之后、写盘/计数/返回配置之前复核；卸载即释放等待。
  *  3. 意图跨**连续托管任务**保留真实基线（不把我们的覆盖当成新的用户基线）；人工 `model/selection`
@@ -277,21 +277,25 @@ export const createModelRouting = (options = {}) => {
     return nextConfig
   }
 
-  const onRequestError = async (payload, next) => {
+  const onRequestFinish = async (payload, next) => {
+    // DSH 0.4.0：每次模型尝试结束都会派发 agent/request-finish；
+    // 只有失败（error/aborted）才进入路由恢复，成功/其它 finish 必须交还下游 next()。
+    const reason = payload !== null && typeof payload === 'object' ? payload.reason : undefined
+    if (reason === null || reason === undefined || typeof reason !== 'object' || (reason.kind !== 'error' && reason.kind !== 'aborted')) return next()
     const agent = payload !== null && typeof payload === 'object' ? payload.agent : undefined
     const turn = payload !== null && typeof payload === 'object' ? payload.turn : undefined
     const step = payload !== null && typeof payload === 'object' ? payload.step : undefined
     const binding = bindingFor(agent, turn, step)
     if (binding === null) return next()                          // 未托管：交还下游
     if (!isLive() || binding.active !== true) return next()
-    const failure = payload !== null && typeof payload === 'object' ? payload.failure : undefined
+    const failure = reason.failure
     const classified = classifyFailure(failure)
     emit({
       kind: 'failure', taskId: binding.taskId, turn, step,
-      provider: payload !== null && typeof payload.provider === 'string' ? payload.provider : undefined,
+      provider: payload.config !== null && typeof payload.config === 'object' && typeof payload.config.provider === 'string' ? payload.config.provider : undefined,
       code: classified.code, action: classified.action, reason: classified.reason,
     })
-    const aborted = payload !== null && payload.signal !== undefined && payload.signal !== null && payload.signal.aborted === true
+    const aborted = reason.kind === 'aborted' || (payload.signal !== undefined && payload.signal !== null && payload.signal.aborted === true)
     /** 托管任务**拥有终态权**：耗尽抛出结构化终止；其它终态 return undefined（都不调 next，always 在外层会吞掉 next 后继续）。 */
     const ownedTerminal = (reason, code, exhausted) => {
       counters.stops += 1
@@ -523,7 +527,7 @@ export const createModelRouting = (options = {}) => {
     offs.push(ctx.on('agent/inbox/claimed', (payload) => { try { onClaimed(payload) } catch (e) { /* 归属失败绝不影响执行 */ } }))
     offs.push(ctx.on('agent/request', (payload, next) => onRequest(payload, next), { prepend: true }))
     // **prepend** 是必须的：llm-retry 的 always 在外层，append 会被 settleDownstream 吞掉后继续重试。
-    offs.push(ctx.on('agent/request-error', (payload, next) => onRequestError(payload, next), { prepend: true }))
+    offs.push(ctx.on('agent/request-finish', (payload, next) => onRequestFinish(payload, next), { prepend: true }))
     const offSession = installSessionListeners()
     let offAdapters = null
     try { offAdapters = ctx.on('llm/adapters-updated', () => { catalog.invalidate() }) } catch (e) { offAdapters = null }
@@ -544,7 +548,7 @@ export const createModelRouting = (options = {}) => {
   }
 
   return {
-    planRoute, finishRoute, modelsView, status, install, onClaimed, onRequest, onRequestError,
+    planRoute, finishRoute, modelsView, status, install, onClaimed, onRequest, onRequestFinish,
     catalog, cooldowns, limits,
     isBound: (taskId) => Array.from(routes.values()).some((r) => r.taskId === taskId),
     auditView: (taskId) => audit.filter((e) => taskId === undefined || e.taskId === taskId),

@@ -117,7 +117,8 @@ test('宿主入口：本插件依赖的 SDK 入口仍存在（DSH 升级漂移�
     ['dsh/node_modules/@deepseek-ai/dsh-user-approval/lib/index.js', ['approvalStateDefinition', 'approval/request', 'sessionProjections'], '审批瀑布 + 投影状态'],
     ['dsh/node_modules/@deepseek-ai/dsh-session-projection/lib/index.js', ['sessionProjections', 'stateOf'], '会话投影注册服务'],
     ['dsh/node_modules/@deepseek-ai/dsh-agent/lib/index.js', ['turnBoundaryProjectionDefinition', 'turnBoundaryOf'], '回合/步进边界投影'],
-    ['dsh/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js', ['agent/inbox/claimed', 'agent/request-error', 'prepareRequest'], 'AgentLoop 生命周期 hook'],
+    ['dsh/node_modules/@deepseek-ai/dsh-agent-loop/lib/index.js', ['agent/inbox/claimed', 'agent/request-finish', 'prepareRequest'], 'AgentLoop 生命周期 hook（0.4.0：request-finish 取代 request-error）'],
+    ['dsh/node_modules/@deepseek-ai/dsh-session-search/lib/index.js', ['sessionSearch', 'async search('], '全文搜索服务（0.4.0：ctx.sessionSearch 取代 controller.search）'],
     // 0.2.2-rc.5：激活 spec 顶层字段、rootOf 归属、getProvider 探测（list() 已移除）、interrupt(target, authority)
     ['dsh/node_modules/@deepseek-ai/dsh-subagent/lib/index.js', ['startActivation', 'async prompt(', 'rootOf(', 'getProvider(', 'interrupt(targetSessionId'], '子代理创建/继续/归属入口'],
     ['dsh/node_modules/@deepseek-ai/dsh-llm/lib/index.js', ['listProviders', 'listModels', 'resolveModelInfo'], '模型目录 API'],

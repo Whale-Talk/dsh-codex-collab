@@ -217,7 +217,7 @@ export const startGateway = async (options) => {
       if (name === 'sessionController') return controller
       if (name === 'sessionQuery') return options.sessionQuery || { async readSession() { return { events: options.events || [] } } }
       if (name === 'sessions') return options.sessions
-      if (name === 'timer') return { interval: (fn) => { intervals.push(fn); return () => {} }, timeout: (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(ms, 50)))) }
+      if (name === 'std:timer') return { interval: (fn) => { intervals.push(fn); return () => {} }, timeout: (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, Math.min(ms, 50)))) }
       // 模型路由（M2）：只有显式给了替身时才暴露（默认 undefined = 目录不可用，如实上报）
       if (name === 'llm') return options.llm
       if (name === 'agents') return options.agents

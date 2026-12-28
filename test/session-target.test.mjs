@@ -293,12 +293,15 @@ test('sessionTitleOf: 认字符串与 { val } 包装，缺投影时返回空串'
   assert.equal(sessionTitleOf(null), '')
 })
 
-test('looksLikeDisabledSearch: 只认"search is disabled"，不吞其他错误', () => {
+test('looksLikeDisabledSearch: 旧文案与 0.4.0 sessionSearch 稳定错误码识别，不吞其他错误', () => {
   const disabled = new Error('SessionQueryError: session search is disabled: this deployment configures the session-query index with openAt "never"')
   assert.equal(looksLikeDisabledSearch(disabled), true)
   assert.equal(looksLikeDisabledSearch(new Error('network down')), false)
   assert.equal(looksLikeDisabledSearch(undefined), false)
   assert.equal(looksLikeDisabledSearch({ message: 'search is disabled' }), true)
+  assert.equal(looksLikeDisabledSearch({ code: 'SESSION_SEARCH_DISABLED' }), true)
+  assert.equal(looksLikeDisabledSearch({ code: 'SESSION_SEARCH_INDEX_FAILED' }), true)
+  assert.equal(looksLikeDisabledSearch({ code: 'SESSION_SEARCH_INVALID_QUERY', message: 'empty' }), false)
 })
 
 test('pickSessionResult: 以重读的整轮文本为准，绝不与流式累计相加', () => {

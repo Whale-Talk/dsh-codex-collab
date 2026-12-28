@@ -25,6 +25,15 @@ const fakeLlm = () => ({
   },
 })
 
+/**
+ * DSH 0.4.0 的 agent/request-finish payload：失败尝试带 reason.failure；
+ * 下面旧写法（顶层 provider/failure）仅在此测试辅助里转成新形状，避免改动断言意图。
+ */
+const errorFinish = (payload) => {
+  const { provider, failure, ...rest } = payload
+  return { ...rest, config: { provider }, reason: { kind: payload.signal?.aborted === true ? 'aborted' : 'error', failure } }
+}
+
 /** 组装一个"够真"的 ctx：记录 hook、支持 prepend、返回可卸载句柄。 */
 const fakeCtx = () => {
   const handlers = new Map()
@@ -53,7 +62,7 @@ test('M2 首请求归属：claimed 先于 user/message；首 attempt 使用所�
   })
   const uninstall = routing.install()
   assert.equal(ctx.has('agent/request'), true)
-  assert.equal(ctx.has('agent/request-error'), true)
+  assert.equal(ctx.has('agent/request-finish'), true)
   assert.equal(ctx.has('agent/inbox/claimed'), true)
 
   const plan = await routing.planRoute({ taskId: 'task-1', policy: { mode: 'auto' }, kind: 'session', originThreadId: 'origin-1', sessionId: 'sess-1' })
@@ -93,7 +102,7 @@ test('M2 同 turn/step 有界切换：结构化失败 → 换 pair 重试；不�
   const first = await routing.onRequest({ agent: a, turn: 1, step: 1 }, async () => baseConfig())
   assert.equal(first.provider, 'deepseek-offline')
   // 认证类结构化失败 → 切换（同一 turn/step）
-  const action = await routing.onRequestError({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'AUTH', message: 'SECRET-BODY-SHOULD-NOT-BE-LOGGED' }, signal: { aborted: false } }, async () => undefined)
+  const action = await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'AUTH', message: 'SECRET-BODY-SHOULD-NOT-BE-LOGGED' }, signal: { aborted: false } }), async () => undefined)
   assert.deepEqual(action, { kind: 'retry' })
   const second = await routing.onRequest({ agent: a, turn: 1, step: 3 }, async () => ({ ...baseConfig(), reasoningEffort: 'high', maxTokens: 4096 }))
   assert.equal(second.provider, 'backup-offline', '切换后必须真正换 pair')
@@ -101,12 +110,32 @@ test('M2 同 turn/step 有界切换：结构化失败 → 换 pair 重试；不�
   assert.equal(audit.some((e) => e.kind === 'switch' && e.to.provider === 'backup-offline'), true)
   assert.equal(JSON.stringify(audit).includes('SECRET-BODY-SHOULD-NOT-BE-LOGGED'), false, '审计绝不含 failure.message 正文')
   // 不切类：工具错误 → 交还原生策略（undefined）
-  const passthrough = await routing.onRequestError({ agent: a, turn: 1, step: 4, provider: 'backup-offline', failure: { code: 'TOOL_ERROR' }, signal: { aborted: false } }, async () => undefined)
+  const passthrough = await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 4, provider: 'backup-offline', failure: { code: 'TOOL_ERROR' }, signal: { aborted: false } }), async () => undefined)
   assert.equal(passthrough, undefined)
   assert.equal(audit.some((e) => e.kind === 'stop' && e.reason === 'not-a-model-availability-failure'), true)
   // 取消：不切
-  const aborted = await routing.onRequestError({ agent: a, turn: 1, step: 5, provider: 'backup-offline', failure: { code: 'ABORTED' }, signal: { aborted: true } }, async () => undefined)
+  const aborted = await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 5, provider: 'backup-offline', failure: { code: 'ABORTED' }, signal: { aborted: true } }), async () => undefined)
   assert.equal(aborted, undefined)
+  uninstall()
+})
+
+test('M2.1 agent/request-finish 只在失败时接管：成功 finish 必须 next()（0.4.0 每次尝试都会派发）', async () => {
+  const ctx = fakeCtx()
+  const audit = []
+  const routing = createModelRouting({ ctx, llm: fakeLlm(), audit: (r) => audit.push(r) })
+  const uninstall = routing.install()
+  await routing.planRoute({ taskId: 'task-success', policy: { mode: 'auto' }, kind: 'session', originThreadId: 'o', sessionId: 's' })
+  const a = agent('agent-success')
+  routing.onClaimed({ agent: a, turn: 1, message: { source: { rpcId: 'task-success' } } })
+  const first = await routing.onRequest({ agent: a, turn: 1, step: 1 }, async () => baseConfig())
+  assert.equal(first.provider, 'deepseek-offline')
+  for (const kind of ['stop', 'tool-calls', 'max-tokens']) {
+    let calls = 0
+    const passed = await routing.onRequestFinish({ agent: a, turn: 1, step: 1, config: { provider: 'deepseek-offline', model: 'primary' }, reason: { kind }, signal: { aborted: false } }, async () => { calls += 1; return undefined })
+    assert.equal(passed, undefined)
+    assert.equal(calls, 1, kind + ' 必须交还 next()，不能让托管路由把成功尝试吞掉')
+  }
+  assert.equal(audit.some((e) => e.kind === 'switch' || e.kind === 'stop'), false)
   uninstall()
 })
 
@@ -121,7 +150,7 @@ test('M2 禁 fallback 不切换；候选耗尽如实停止（不是 done）', as
   routing.onClaimed({ agent: a, turn: 1, message: { source: { rpcId: 'task-3' } } })
   const first = await routing.onRequest({ agent: a, turn: 1, step: 1 }, async () => baseConfig())
   assert.equal(first.provider, 'deepseek-offline')
-  const action = await routing.onRequestError({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }, async () => undefined)
+  const action = await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }), async () => undefined)
   assert.equal(action, undefined, '禁 fallback 时不得自动切换')
   assert.equal(audit.some((e) => e.kind === 'stop' && e.reason === 'fallback-disabled'), true)
   uninstall()
@@ -347,11 +376,11 @@ test('第二轮3：跨连续托管任务保留真实基线 / 同值人工重选�
   uninstall()
 })
 
-test('第二轮1：request-error 必须 prepend（always 在外层，append 会被吞掉后继续重试）', async () => {
+test('第二轮1：request-finish 必须 prepend（always 在外层，append 会被吞掉后继续重试）', async () => {
   const ctx = fakeCtx()
   const routing = createModelRouting({ ctx, llm: fakeLlm(), audit: () => {} })
   const uninstall = routing.install()
-  assert.equal(ctx.optionsOf('agent/request-error').prepend, true, 'agent/request-error 必须 prepend')
+  assert.equal(ctx.optionsOf('agent/request-finish').prepend, true, 'agent/request-finish 必须 prepend')
   assert.equal(ctx.optionsOf('agent/request').prepend, true, 'agent/request 也必须 prepend（先于机器配置决定）')
   // 托管终态不调 next：传一个"会记录是否被调用"的 next
   let nextCalled = 0
@@ -359,7 +388,7 @@ test('第二轮1：request-error 必须 prepend（always 在外层，append 会�
   const a = agent('agent-terminal')
   routing.onClaimed({ agent: a, turn: 1, message: { source: { rpcId: 'owned-terminal' } } })
   await routing.onRequest({ agent: a, turn: 1, step: 1 }, async () => ({ provider: 'human-provider', model: 'human-model' }))
-  const result = await routing.onRequestError({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'SERVER' }, signal: { aborted: false } }, async () => { nextCalled += 1; return undefined })
+  const result = await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'SERVER' }, signal: { aborted: false } }), async () => { nextCalled += 1; return undefined })
   assert.equal(result, undefined, '托管非耗尽终态应直接 return undefined')
   assert.equal(nextCalled, 0, '托管终态**绝不**调用 next（否则 always 会继续重试）')
   uninstall()
@@ -426,7 +455,7 @@ test('D 反例回归：切换时按**目标模型真实能力**处理 effort/max
   assert.equal(first.reasoningEffort, 'high', '目标支持 high 时必须保留')
   assert.equal(first.maxTokens, 8192, '未超过目标上限时保留 maxTokens')
   // 切到 backup（只支持 low、上限 2048）→ effort 必须降为 low（不能把 high 送过去触发 UNSUPPORTED_REASONING_EFFORT），maxTokens 收敛
-  const action = await routing.onRequestError({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }, async () => undefined)
+  const action = await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 2, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }), async () => undefined)
   assert.deepEqual(action, { kind: 'retry' })
   const second = await routing.onRequest({ agent: a, turn: 1, step: 2 }, async () => ({ provider: 'deepseek-offline', model: 'primary', reasoningEffort: 'high', maxTokens: 8192 }))
   assert.equal(second.provider, 'backup-offline')
@@ -453,7 +482,7 @@ test('C 收口：托管终态回调给出本任务终止事实（耗尽与禁 fa
   await routing.onRequest({ agent: a, turn: 1, step: 1 }, async () => ({ provider: 'human-provider', model: 'human-model' }))
   let thrown = null
   for (let i = 0; i < 6; i += 1) {
-    try { await routing.onRequestError({ agent: a, turn: 1, step: 1, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }, async () => undefined) } catch (e) { thrown = e; break }
+    try { await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 1, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }), async () => undefined) } catch (e) { thrown = e; break }
   }
   assert.equal(thrown !== null, true, '耗尽仍要抛 MODEL_ROUTE_EXHAUSTED 阻止原生 always 重试')
   assert.equal(exhaustedEvents.length >= 1, true, 'onExhausted 必须收到 reason')
@@ -469,7 +498,7 @@ test('C 收口：托管终态回调给出本任务终止事实（耗尽与禁 fa
   const b = { id: 'agent-nofallback', session: { id: 's' } }
   routing.onClaimed({ agent: b, turn: 1, message: { source: { rpcId: 'nofallback-task' } } })
   await routing.onRequest({ agent: b, turn: 1, step: 1 }, async () => ({ provider: 'human-provider', model: 'human-model' }))
-  const result = await routing.onRequestError({ agent: b, turn: 1, step: 1, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }, async () => undefined)
+  const result = await routing.onRequestFinish(errorFinish({ agent: b, turn: 1, step: 1, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }), async () => undefined)
   assert.equal(result, undefined, '禁 fallback 的托管终态直接 return undefined（不调 next）')
   assert.equal(terminalEvents.some((e) => e.reason === 'fallback-disabled' && e.exhausted === false), true, '禁 fallback 也必须通知宿主终止事实: ' + JSON.stringify(terminalEvents))
   uninstall()
@@ -492,7 +521,7 @@ test('C 反例回归：候选耗尽 → 真终止（回调宿主 abort）+ retry
   let stopError = null
   for (let i = 0; i < 6; i += 1) {
     try {
-      lastAction = await routing.onRequestError({ agent: a, turn: 1, step: 2 + i, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }, async () => undefined)
+      lastAction = await routing.onRequestFinish(errorFinish({ agent: a, turn: 1, step: 2 + i, provider: 'deepseek-offline', failure: { code: 'AUTH' }, signal: { aborted: false } }), async () => undefined)
     } catch (e) { stopError = e; break }
     if (lastAction === undefined) break
   }
@@ -506,7 +535,7 @@ test('C 反例回归：候选耗尽 → 真终止（回调宿主 abort）+ retry
   routing.onClaimed({ agent: b, turn: 1, message: { source: { rpcId: 'retry-task' } } })
   await routing.onRequest({ agent: b, turn: 1, step: 1 }, async () => ({ provider: 'human-provider', model: 'human-model' }))
   const t0 = Date.now()
-  await routing.onRequestError({ agent: b, turn: 1, step: 2, provider: 'deepseek-offline', provider: 'deepseek-offline', failure: { code: 'RATE_LIMIT', providerRetryAfterMs: 300 }, signal: { aborted: false } }, async () => undefined)
+  await routing.onRequestFinish(errorFinish({ agent: b, turn: 1, step: 2, provider: 'deepseek-offline', provider: 'deepseek-offline', failure: { code: 'RATE_LIMIT', providerRetryAfterMs: 300 }, signal: { aborted: false } }), async () => undefined)
   const elapsed = Date.now() - t0
   assert.equal(elapsed >= 250, true, 'retry-after 必须被有界等待（实测 ≥250ms，而不是 2ms）: ' + elapsed + 'ms')
   uninstall()

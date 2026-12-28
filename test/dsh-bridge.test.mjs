@@ -203,6 +203,7 @@ const makeHarness = async (options = {}) => {
     get(name) {
       if (name === 'sessionController') return controller
       if (name === 'sessionQuery') return { async readSession() { return { events: [] } } }
+      if (name === 'sessionSearch') return options.sessionSearch
       return undefined
     },
     on: onCtx,
@@ -680,4 +681,30 @@ test('R1: 200+ 已完成记录后旧关联结果仍可查，活关联任务仍�
   const freshRecord = harness.store().record(fresh.body.taskId)
   assert.equal(freshRecord.status, 'done')
   assert.equal(freshRecord.result, 'fresh done')
+})
+
+test('DSH 0.4.0：/sessions 经 ctx.sessionSearch.search 取 match.snippet，不再调用已移除的 controller.search', async () => {
+  const calls = []
+  const harness = await makeHarness({
+    sessionSearch: {
+      async search(q, options) {
+        calls.push({ q, options })
+        return {
+          items: [
+            { sessionId: 's-new', title: 'Hello session', match: { field: 'title', snippet: 'Hello matched snippet', highlights: [] } },
+            { sessionId: 's-titleonly', title: 'Fallback title' },
+            { sessionId: '' },
+          ],
+          hasMore: false,
+          complete: true,
+        }
+      },
+    },
+  })
+  const res = await callJson(harness.routes.get('/api/dsh-bridge/sessions'), { query: 'Hello' })
+  assert.equal(res.statusCode, 200)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0].q, { query: 'Hello' })
+  assert.ok(calls[0].options?.signal, '必须把 signal 放在 options 参数中')
+  assert.deepEqual(res.body.items.map((i) => [i.sessionId, i.snippet]), [['s-new', 'Hello matched snippet'], ['s-titleonly', 'Fallback title']])
 })

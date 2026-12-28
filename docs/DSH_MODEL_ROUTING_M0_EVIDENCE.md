@@ -33,6 +33,8 @@ DSH 于 2026-11-04 升级到 **0.2.2-rc.1**（`dsh-app-boot`/`dsh-agent-loop`/`d
 
 **0.3.0-rc.5（0.1.18 追记）**：升级指南索引没有 `v0.3.0-rc.4` 条目（rc.4→rc.5 无登记的破坏性变更），对照 rc.2 及更早已处理条目均不涉及本插件；未新增代码改动。`engines.dsh` 收紧为 `>=0.3.0-rc.5 <0.4.0`。253 项测试通过；DSH 0.3.0-rc.5 重启后 `include:dsh-bridge` `active`，`dsh-task --models` 返回 `ok: true`。Codex CLI 0.180.0 的 `codex plugin` / `codex mcp` 命令面不变。
 
+**0.4.0-rc.1（0.1.19 追记）**：适配 `agent/request-finish`（取代 `agent/request-error`；只在 `reason.kind` 为 `error`/`aborted` 时接管，成功必须 `next()`；provider 读 `config.provider`）、`std:timer` 服务键、`ctx.sessionSearch.search`（取代 `controller.search`；摘要取 `match.snippet`，`SESSION_SEARCH_*` 不可用错误码退回 list）。`engines.dsh` 收紧为 `>=0.4.0-rc.1 <0.5.0`。255 项测试通过。
+
 ## 1. 目录与能力 API（真实存在，非镜像）
 
 | 事实 | 本插件复核位置 | 对实现的意义 |
