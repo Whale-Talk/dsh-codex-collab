@@ -35,6 +35,8 @@ DSH 于 2026-11-04 升级到 **0.2.2-rc.1**（`dsh-app-boot`/`dsh-agent-loop`/`d
 
 **0.4.0-rc.1（0.1.19 追记）**：适配 `agent/request-finish`（取代 `agent/request-error`；只在 `reason.kind` 为 `error`/`aborted` 时接管，成功必须 `next()`；provider 读 `config.provider`）、`std:timer` 服务键、`ctx.sessionSearch.search`（取代 `controller.search`；摘要取 `match.snippet`，`SESSION_SEARCH_*` 不可用错误码退回 list）。`engines.dsh` 收紧为 `>=0.4.0-rc.1 <0.5.0`。255 项测试通过。
 
+**0.4.0-rc.2（0.1.20 追记）**：0.4.0-rc.2 升级指南仅新增「POSIX 新建文本文件默认 `0644`」（`write`/`apply_patch`、`ctx.fs.writeText`），不涉及本插件（凭据文件显式 `0600`）；无代码改动，`engines.dsh` 保持 `>=0.4.0-rc.1 <0.5.0`。255 项测试在本机 rc.1 通过；本机未升级至 rc.2，未做 rc.2 真机验证。
+
 ## 1. 目录与能力 API（真实存在，非镜像）
 
 | 事实 | 本插件复核位置 | 对实现的意义 |
